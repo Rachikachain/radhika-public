@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import {
+  BTC_WS_URL,
+  RadhikaError,
+  checkStackHealth,
+  discoverCatalog,
+  fetchFreeSample,
+  getBtcNodeStatus,
+  inspect402,
+  paidFetch,
+} from '@radhikachain/sdk'
+import { z } from 'zod'
+
+function textResult(data: unknown, isError = false) {
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
+    ...(isError ? { isError: true } : {}),
+  }
+}
+
+function errorResult(err: unknown) {
+  const code = err instanceof RadhikaError ? err.code : 'MCP_TOOL_ERROR'
+  const message = err instanceof Error ? err.message : String(err)
+  return textResult({ ok: false, error: code, message }, true)
+}
+
+export function createRadhikaMcpServer(): McpServer {
+  const server = new McpServer({
+    name: 'radhikachain-mcp',
+    version: '0.1.0',
+  })
+
+  server.tool(
+    'list_resources',
+    'List live free and paid RadhikaChain resources across radhikachain.xyz and pay.radhikachain.xyz',
+    {
+      origin: z.enum(['all', 'apex', 'pay']).optional().describe('Filter by origin (all, apex, pay)'),
+      freeOnly: z.boolean().optional().describe('Only return free preview/sample endpoints'),
+    },
+    async ({ origin = 'all', freeOnly = false }) => {
+      try {
+        let items = await discoverCatalog()
+        if (origin !== 'all') items = items.filter((item) => item.origin === origin)
+        if (freeOnly) items = items.filter((item) => item.free)
+        return textResult({ count: items.length, items })
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'inspect_402',
+    'Inspect an endpoint HTTP 402 challenge (x402 v2 + Tempo MPP) without spending anything',
+    {
+      target: z.string().describe('Full HTTPS URL or path such as /recursos/signals or /api/telemetry/xdp'),
+      method: z.enum(['GET', 'POST']).optional().default('GET'),
+      body: z.record(z.unknown()).optional().describe('Optional JSON body for POST endpoints'),
+    },
+    async ({ target, method, body }) => {
+      try {
+        const parsed = await inspect402(target, { method, body })
+        return textResult(parsed)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'fetch_free_sample',
+    'Fetch a free sanitized sample or telemetry preview (/recursos/muestra/* or /api/telemetry/*/preview)',
+    {
+      target: z.string().optional().default('/recursos/muestra/signals'),
+    },
+    async ({ target }) => {
+      try {
+        const sample = await fetchFreeSample(target)
+        return textResult(sample)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_btc_node_status',
+    'Query live pruned Bitcoin mainnet node telemetry via wss://btc.radhikachain.xyz/ws JSON-RPC status',
+    {
+      wsUrl: z.string().optional().default(BTC_WS_URL),
+    },
+    async ({ wsUrl }) => {
+      try {
+        const status = await getBtcNodeStatus(wsUrl)
+        return textResult(status)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'check_stack_health',
+    'Verify live health across radhikachain.xyz, pay.radhikachain.xyz, btc.radhikachain.xyz/health, and /ws',
+    {},
+    async () => {
+      try {
+        const report = await checkStackHealth()
+        return textResult(report)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'paid_call',
+    'Execute a fail-closed paid or dry-run call with explicit maxSpendUsd and recipient allowlist',
+    {
+      target: z.string().describe('Full HTTPS URL or endpoint path'),
+      maxSpendUsd: z.union([z.number(), z.string()]).optional().describe('Explicit spend cap in USD; defaults to RADHIKA_MAX_SPEND_USD or 0 (fail-closed)'),
+      preferredRail: z.enum(['auto', 'tempo', 'x402', 'evm']).optional().default('auto'),
+      method: z.enum(['GET', 'POST']).optional().default('GET'),
+      body: z.record(z.unknown()).optional(),
+      dryRun: z.boolean().optional().default(false),
+    },
+    async ({ target, maxSpendUsd, preferredRail, method, body, dryRun }) => {
+      try {
+        const cap = maxSpendUsd ?? process.env.RADHIKA_MAX_SPEND_USD ?? '0'
+        const res = await paidFetch(target, {
+          maxSpendUsd: cap,
+          preferredRail,
+          method,
+          body,
+          dryRun,
+          tempoBin: process.env.RADHIKA_TEMPO_BIN,
+        })
+        return textResult(res)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  return server
+}
+
+export async function startStdioServer(): Promise<void> {
+  const server = createRadhikaMcpServer()
+  const transport = new StdioServerTransport()
+  await server.connect(transport)
+}
+
+const isEntrypoint =
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+
+if (isEntrypoint) {
+  startStdioServer().catch((err) => {
+    console.error('radhika-mcp fatal:', err)
+    process.exit(1)
+  })
+}

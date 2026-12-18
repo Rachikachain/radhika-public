@@ -1,0 +1,42 @@
+{
+  "name": "@radhikachain/cli",
+  "version": "0.1.1",
+  "description": "Zero-secret CLI for RadhikaChain paid/free agent APIs and BTC node status",
+  "license": "MIT",
+  "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deliciosoradha/radhika-public.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/deliciosoradha/radhika-public/issues"
+  },
+  "type": "module",
+  "bin": {
+    "radhika": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "dependencies": {
+    "@radhikachain/sdk": "^0.1.1"
+  },
+  "keywords": [
+    "radhikachain",
+    "cli",
+    "x402",
+    "mpp",
+    "tempo",
+    "bitcoin",
+    "agents"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

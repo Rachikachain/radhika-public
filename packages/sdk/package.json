@@ -1,0 +1,44 @@
+{
+  "name": "@radhikachain/sdk",
+  "version": "0.1.1",
+  "description": "TypeScript SDK for RadhikaChain dual-rail (MPP Tempo + x402 v2) endpoints, free samples, and BTC WSS node telemetry",
+  "license": "MIT",
+  "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deliciosoradha/radhika-public.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/deliciosoradha/radhika-public/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "radhikachain",
+    "x402",
+    "mpp",
+    "tempo",
+    "usdc",
+    "bitcoin",
+    "agents"
+  ]
+}

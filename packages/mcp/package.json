@@ -1,0 +1,45 @@
+{
+  "name": "@radhikachain/mcp",
+  "version": "0.1.1",
+  "description": "MCP stdio server for RadhikaChain dual-rail MPP/x402 endpoints, free telemetry previews, and live BTC node WSS status",
+  "license": "MIT",
+  "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/mcp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deliciosoradha/radhika-public.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/deliciosoradha/radhika-public/issues"
+  },
+  "type": "module",
+  "bin": {
+    "radhika-mcp": "./dist/server.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "@radhikachain/sdk": "^0.1.1",
+    "zod": "^3.25.67"
+  },
+  "keywords": [
+    "radhikachain",
+    "mcp",
+    "modelcontextprotocol",
+    "x402",
+    "mpp",
+    "tempo",
+    "bitcoin",
+    "agents"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
