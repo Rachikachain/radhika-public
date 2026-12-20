@@ -94,6 +94,7 @@ export interface PeerConfig {
   rpcUser?: string
   rpcPass?: string
   hubUrl?: string
+  fallbackHubUrl?: string
   maxHeaders?: number
 }
 
@@ -193,6 +194,7 @@ export function defaultPeerConfig(overrides: Partial<PeerConfig> = {}): PeerConf
     rpcUser: overrides.rpcUser || process.env.DS_RPC_USER || process.env.BTC_RPC_USER || '',
     rpcPass: overrides.rpcPass || process.env.DS_RPC_PASS || process.env.BTC_RPC_PASS || '',
     hubUrl: overrides.hubUrl || process.env.DS_HUB_URL || 'https://radhikachain.xyz',
+    fallbackHubUrl: overrides.fallbackHubUrl || process.env.DS_FALLBACK_HUB_URL || undefined,
     maxHeaders: overrides.maxHeaders ?? 1024,
   }
 }
@@ -517,6 +519,21 @@ export async function fetchChainWindow(config: PeerConfig): Promise<ChainWindow>
   return fetchRpcWindow(config)
 }
 
+async function postHeartbeat(hubUrl: string, peerId: string, payloadB64url: string, signatureB64url: string): Promise<any> {
+  const endpoint = hubUrl.replace(/\/+$/, '') + '/api/dharma-shield/karma/heartbeat'
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ peerId, payload: payloadB64url, signature: signatureB64url }),
+    signal: AbortSignal.timeout(30000),
+  })
+  try {
+    return { ...(await res.json()), httpStatus: res.status }
+  } catch {
+    return { ok: false, httpStatus: res.status, error: `hub returned HTTP ${res.status}` }
+  }
+}
+
 async function publishHeartbeat(config: PeerConfig, state: PeerState, privateJwk: JsonWebKey): Promise<any> {
   if (!config.hubUrl) return null
   const payload = {
@@ -542,17 +559,19 @@ async function publishHeartbeat(config: PeerConfig, state: PeerState, privateJwk
     lastError: state.lastError,
   }
   const { payloadB64url, signatureB64url } = await signPayload(privateJwk, payload)
-  const endpoint = config.hubUrl.replace(/\/+$/, '') + '/api/dharma-shield/karma/heartbeat'
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ peerId: config.peerId, payload: payloadB64url, signature: signatureB64url }),
-    signal: AbortSignal.timeout(30000),
-  })
+  let primary: any
   try {
-    return await res.json()
-  } catch {
-    return { ok: false, status: res.status, error: `hub returned HTTP ${res.status}` }
+    primary = await postHeartbeat(config.hubUrl, config.peerId, payloadB64url, signatureB64url)
+  } catch (err: any) {
+    primary = { ok: false, error: err?.message ?? String(err) }
+  }
+  if (primary?.ok !== false) return { ...primary, hub: config.hubUrl }
+  if (!config.fallbackHubUrl) return { ...primary, hub: config.hubUrl }
+  try {
+    const fallback = await postHeartbeat(config.fallbackHubUrl, config.peerId, payloadB64url, signatureB64url)
+    return { ...fallback, hub: config.fallbackHubUrl, primaryError: primary?.error ?? primary?.httpStatus ?? 'primary hub failed' }
+  } catch (err: any) {
+    return { ...primary, hub: config.hubUrl, fallbackError: err?.message ?? String(err) }
   }
 }
 
