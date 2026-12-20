@@ -35,6 +35,10 @@
     "./benchmark": {
       "types": "./dist/benchmark.d.ts",
       "import": "./dist/benchmark.js"
+    },
+    "./gate": {
+      "types": "./dist/gate.d.ts",
+      "import": "./dist/gate.js"
     }
   },
   "files": [

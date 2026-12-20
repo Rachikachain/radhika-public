@@ -56,6 +56,28 @@ curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
 - v4.5.1 `CheckProofOfKarmaHeader` always passes a zeroed `KarmaCommitment` even for post-activation headers (the karma fields from the block do not feed the consensus check). Explicit commitments are supported for attestation/comparison, but consensus validation uses the zeroed commitment; see README/linked docs.
 - Peer quorum is presented from signed heartbeats aggregated at the hub. Cloudflare KV is eventually consistent, so the dashboard can lag the last second of a peer's update by up to ~60s. Do not claim a quorum counter until it has been observed stable for a few poll cycles.
 
+## DharmaGate HMAC binding
+
+Peer attestations can carry an additional HMAC-SHA256 tag from the DharmaGate
+trust domain (on top of the mandatory per-peer ECDSA identity):
+
+- Peer: `DS_GATE_HMAC_KEY` (or `--gate-hmac-key`) adds `gateHmac` to the payload.
+- Hub/Worker: `DHARMA_GATE_HMAC_KEY` makes the tag mandatory; missing or invalid
+  tags are rejected with `invalid_gate_hmac` (401).
+
+The MAC input is canonical JSON (recursively sorted keys) of the payload without
+`gateHmac`, so field order is irrelevant. The shared secret is never logged,
+committed, or sent to the hub. HMAC alone is not identity: it proves membership
+in the gate trust domain, while ECDSA proves which peer sent the attestation.
+
+## Hub base paths
+
+`DS_HUB_URL` + `DS_HUB_API_PATH` select where heartbeats are posted. The default
+is `https://radhikachain.xyz` + `/api/dharma-shield/karma`. For a hub mounted
+under a path (for example `https://btc.radhikachain.xyz/karma`), set
+`DS_HUB_API_PATH=` (empty) so the endpoint is `/karma/heartbeat`.
+`DS_FALLBACK_HUB_URL` is tried only if the primary hub fails.
+
 ## Security testing & external benchmark
 
 The package ships a hardened adversarial test suite and a black-box security

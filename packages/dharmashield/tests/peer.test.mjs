@@ -14,7 +14,7 @@ import {
   signPayload,
 } from '../dist/peer.js'
 import { verifyBlockHeader } from '../dist/pok.js'
-import { serializeGatewayHeader } from '../dist/peer.js'
+import { serializeGatewayHeader, heartbeatEndpoint } from '../dist/peer.js'
 import { RADH_KARMA_ACTIVATION_TIME } from '../dist/constants.js'
 
 function makeHeader({ prevDisplay, time, bits = 0x207fffff }) {
@@ -208,4 +208,19 @@ test('gateway header serialization reconstructs the real archived tip', () => {
   assert.equal(ver.time, fields.time)
   assert.equal(ver.bits, fields.bits)
   assert.equal(ver.nonce, fields.nonce)
+})
+
+test('heartbeat endpoint supports hub base paths (btc.radhikachain.xyz/karma)', () => {
+  assert.equal(
+    heartbeatEndpoint('https://radhikachain.xyz'),
+    'https://radhikachain.xyz/api/dharma-shield/karma/heartbeat',
+  )
+  assert.equal(
+    heartbeatEndpoint('https://btc.radhikachain.xyz/karma', ''),
+    'https://btc.radhikachain.xyz/karma/heartbeat',
+  )
+  assert.equal(
+    heartbeatEndpoint('https://btc.radhikachain.xyz/', '/karma/'),
+    'https://btc.radhikachain.xyz/karma/heartbeat',
+  )
 })

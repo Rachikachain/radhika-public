@@ -53,7 +53,7 @@ function usage(): string {
     '  dharmashield submit --header <hex> [--karma-score N] [--prana-burned N] [--validator-age-blocks N] [--base-url <origin>] [--json]',
     '  dharmashield skill [--json]',
     '  dharmashield benchmark [--base-url <origin>] [--timeout-ms <ms>] [--json]',
-    '  dharmashield peer [--peer-id <id>] [--source rpc|peer|gateway] [--rpc-url <url>] [--source-url <url>] [--listen <host:port>] [--keys-file <path>] [--poll-ms <ms>] [--hub-url <url>] [--fallback-hub-url <url>]',
+    '  dharmashield peer [--peer-id <id>] [--source rpc|peer|gateway] [--rpc-url <url>] [--source-url <url>] [--listen <host:port>] [--keys-file <path>] [--poll-ms <ms>] [--hub-url <url>] [--hub-api-path <path>] [--fallback-hub-url <url>] [--gate-hmac-key <secret>]',
     '  dharmashield keygen --key-file <path> --peer-id <id>',
     '  dharmashield keygen --list-public --key-file <path>',
     '  dharmashield version',
@@ -153,7 +153,9 @@ async function runPeerCommand(flags: Flags): Promise<void> {
     rpcUser: flagStr(flags, 'rpc-user', fallback.rpcUser),
     rpcPass: flagStr(flags, 'rpc-pass', fallback.rpcPass),
     hubUrl: flagStr(flags, 'hub-url', fallback.hubUrl),
+    hubApiPath: flagStr(flags, 'hub-api-path', fallback.hubApiPath),
     fallbackHubUrl: flagStr(flags, 'fallback-hub-url', fallback.fallbackHubUrl),
+    gateHmacKey: flagStr(flags, 'gate-hmac-key', fallback.gateHmacKey),
     maxHeaders: flagNum(flags, 'max-headers', fallback.maxHeaders)!,
   })
   process.stderr.write(`dharmashield peer starting: peerId=${config.peerId} source=${config.source} listener=${config.listenHost}:${config.listenPort} checkpoint=${config.checkpointHeight}\n`)

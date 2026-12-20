@@ -16,6 +16,7 @@ import {
   PEER_SPEC,
   type PeerId,
 } from './constants.js'
+import { computeGateHmac } from './gate.js'
 import {
   decodeCompactTarget,
   headerHashDisplay,
@@ -94,7 +95,9 @@ export interface PeerConfig {
   rpcUser?: string
   rpcPass?: string
   hubUrl?: string
+  hubApiPath?: string
   fallbackHubUrl?: string
+  gateHmacKey?: string
   maxHeaders?: number
 }
 
@@ -194,7 +197,9 @@ export function defaultPeerConfig(overrides: Partial<PeerConfig> = {}): PeerConf
     rpcUser: overrides.rpcUser || process.env.DS_RPC_USER || process.env.BTC_RPC_USER || '',
     rpcPass: overrides.rpcPass || process.env.DS_RPC_PASS || process.env.BTC_RPC_PASS || '',
     hubUrl: overrides.hubUrl || process.env.DS_HUB_URL || 'https://radhikachain.xyz',
+    hubApiPath: overrides.hubApiPath ?? process.env.DS_HUB_API_PATH ?? '/api/dharma-shield/karma',
     fallbackHubUrl: overrides.fallbackHubUrl || process.env.DS_FALLBACK_HUB_URL || undefined,
+    gateHmacKey: overrides.gateHmacKey || process.env.DS_GATE_HMAC_KEY || undefined,
     maxHeaders: overrides.maxHeaders ?? 1024,
   }
 }
@@ -519,8 +524,14 @@ export async function fetchChainWindow(config: PeerConfig): Promise<ChainWindow>
   return fetchRpcWindow(config)
 }
 
-async function postHeartbeat(hubUrl: string, peerId: string, payloadB64url: string, signatureB64url: string): Promise<any> {
-  const endpoint = hubUrl.replace(/\/+$/, '') + '/api/dharma-shield/karma/heartbeat'
+export function heartbeatEndpoint(hubUrl: string, hubApiPath = '/api/dharma-shield/karma'): string {
+  const base = hubUrl.replace(/\/+$/, '')
+  const prefix = !hubApiPath || hubApiPath === '/' ? '' : hubApiPath.startsWith('/') ? hubApiPath.replace(/\/+$/, '') : `/${hubApiPath.replace(/\/+$/, '')}`
+  return `${base}${prefix}/heartbeat`
+}
+
+async function postHeartbeat(hubUrl: string, hubApiPath: string | undefined, peerId: string, payloadB64url: string, signatureB64url: string): Promise<any> {
+  const endpoint = heartbeatEndpoint(hubUrl, hubApiPath)
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -558,17 +569,20 @@ async function publishHeartbeat(config: PeerConfig, state: PeerState, privateJwk
     state: state.status,
     lastError: state.lastError,
   }
+  if (config.gateHmacKey) {
+    ;(payload as Record<string, unknown>).gateHmac = await computeGateHmac(config.gateHmacKey, payload as Record<string, unknown>)
+  }
   const { payloadB64url, signatureB64url } = await signPayload(privateJwk, payload)
   let primary: any
   try {
-    primary = await postHeartbeat(config.hubUrl, config.peerId, payloadB64url, signatureB64url)
+    primary = await postHeartbeat(config.hubUrl, config.hubApiPath, config.peerId, payloadB64url, signatureB64url)
   } catch (err: any) {
     primary = { ok: false, error: err?.message ?? String(err) }
   }
   if (primary?.ok !== false) return { ...primary, hub: config.hubUrl }
   if (!config.fallbackHubUrl) return { ...primary, hub: config.hubUrl }
   try {
-    const fallback = await postHeartbeat(config.fallbackHubUrl, config.peerId, payloadB64url, signatureB64url)
+    const fallback = await postHeartbeat(config.fallbackHubUrl, config.hubApiPath, config.peerId, payloadB64url, signatureB64url)
     return { ...fallback, hub: config.fallbackHubUrl, primaryError: primary?.error ?? primary?.httpStatus ?? 'primary hub failed' }
   } catch (err: any) {
     return { ...primary, hub: config.hubUrl, fallbackError: err?.message ?? String(err) }

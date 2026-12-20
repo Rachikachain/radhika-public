@@ -103,6 +103,20 @@ cycles.
 - Latest verified run (2026-12-20, `https://radhikachain.xyz`): **100/100, grade
   A**, `hardened: true`, `failClosed: true`, 16/16 checks.
 
+## DharmaGate HMAC binding
+
+Heartbeats carry the per-peer ECDSA identity signature and, when configured, an
+additional HMAC-SHA256 tag from the DharmaGate trust domain:
+
+- peers set `DS_GATE_HMAC_KEY`; the hub sets `DHARMA_GATE_HMAC_KEY`.
+- the tag covers canonical JSON (sorted keys) of the payload without `gateHmac`;
+- the hub rejects a missing/invalid tag with `401 invalid_gate_hmac` when the key
+  is configured.
+
+HMAC is a shared-secret membership proof, not an identity proof: the ECDSA key
+still determines which authorized peer attested. The secret is never logged or
+published.
+
 ## CLI
 
 ```bash
