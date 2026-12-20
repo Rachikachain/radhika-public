@@ -1,7 +1,12 @@
 import { ASSETS } from './constants.js'
 import { InvalidChallengeError } from './errors.js'
 
-export type RailKind = 'tempo' | 'x402' | 'evm' | 'prana'
+export type RailKind = 'tempo' | 'x402' | 'evm' | 'prana' | 'radha'
+export type UsdRailKind = 'tempo' | 'x402' | 'evm'
+
+export function isUsdRail(rail: RailKind): rail is UsdRailKind {
+  return rail === 'tempo' || rail === 'x402' || rail === 'evm'
+}
 
 export interface NormalizedOffer {
   rail: RailKind
@@ -176,14 +181,23 @@ export function parse402Headers(
       mppChallenges.push({ ...params, decodedRequest: req })
       if (!realm && params.realm) realm = params.realm
       const methodRaw = (params.method ?? '').toLowerCase()
+      const reqCurrency = String(req.currency ?? '')
       const rail: RailKind =
-        methodRaw === 'tempo' ? 'tempo' : methodRaw === 'evm' ? 'evm' : methodRaw === 'prana' ? 'prana' : 'tempo'
+        methodRaw === 'tempo'
+          ? 'tempo'
+          : methodRaw === 'evm'
+            ? 'evm'
+            : methodRaw === 'prana'
+              ? 'prana'
+              : methodRaw === 'radha' || reqCurrency.toUpperCase() === 'RADH'
+                ? 'radha'
+                : 'tempo'
       if (rail === 'prana') {
         offers.push({
           rail: 'prana',
           method: methodRaw || 'prana',
           intent: params.intent ?? 'charge',
-          currency: String(req.currency ?? 'PRANA'),
+          currency: reqCurrency || 'PRANA',
           symbol: 'PRANA',
           decimals: 0,
           amountAtomic: String(req.amount ?? '0'),
@@ -198,9 +212,31 @@ export function parse402Headers(
         })
         continue
       }
+      if (rail === 'radha') {
+        // RADH is 1:1 with BTC and uses 8 decimals; no USD oracle in the challenge, so
+        // it stays out of automatic USD budget selection (fail-closed like PRANA).
+        offers.push({
+          rail: 'radha',
+          method: methodRaw || 'radha',
+          intent: params.intent ?? 'charge',
+          currency: reqCurrency || 'RADH',
+          symbol: 'RADH',
+          decimals: 8,
+          amountAtomic: String(req.amount ?? '0'),
+          amountMicroUsd: '0',
+          amountUsd: '0',
+          payTo: String(req.recipient ?? ''),
+          network: 'radhika',
+          challengeId: params.id,
+          realm: params.realm,
+          expires: params.expires,
+          description: params.description,
+        })
+        continue
+      }
       const chainId = req.methodDetails?.chainId
       const decimals = typeof req.methodDetails?.decimals === 'number' ? req.methodDetails.decimals : 6
-      const currency = String(req.currency ?? '')
+      const currency = reqCurrency
       const amount = String(req.amount ?? '0')
       const micro = atomicToMicroUsd(amount, decimals)
       const network = chainId ? `${rail === 'tempo' ? 'tempo' : 'eip155'}:${chainId}` : rail
@@ -229,7 +265,7 @@ export function parse402Headers(
     throw new InvalidChallengeError('402 response parsed cleanly but contained zero payment offers')
   }
 
-  const usdOffers = offers.filter((o) => o.rail !== 'prana')
+  const usdOffers = offers.filter((o) => isUsdRail(o.rail))
   const sortedMicro = usdOffers
     .map((o) => BigInt(o.amountMicroUsd))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))

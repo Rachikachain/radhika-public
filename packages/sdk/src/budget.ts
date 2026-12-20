@@ -1,11 +1,11 @@
 import { CANONICAL_PAY_TO } from './constants.js'
 import { BudgetExceededError, InvalidChallengeError, UntrustedPayToError } from './errors.js'
-import { formatMicroUsd, type NormalizedOffer, type Parsed402, type RailKind } from './parse402.js'
+import { formatMicroUsd, isUsdRail, type NormalizedOffer, type Parsed402, type UsdRailKind } from './parse402.js'
 
 export interface BudgetPolicy {
   maxSpendUsd: number | string
   allowedPayTos?: string[]
-  allowedRails?: Exclude<RailKind, 'prana'>[]
+  allowedRails?: UsdRailKind[]
   preferredRail?: 'auto' | 'tempo' | 'x402' | 'evm'
   preferredCurrency?: string
 }
@@ -33,7 +33,7 @@ export function enforceBudget(parsed: Parsed402, policy: BudgetPolicy): Normaliz
   }
 
   const allowedRails = new Set<string>(policy.allowedRails ?? ['tempo', 'x402', 'evm'])
-  const usdCandidates = parsed.offers.filter((o) => o.rail !== 'prana' && allowedRails.has(o.rail))
+  const usdCandidates = parsed.offers.filter((o) => isUsdRail(o.rail) && allowedRails.has(o.rail))
   if (usdCandidates.length === 0) {
     throw new InvalidChallengeError(
       `No eligible payment offers for allowed rails [${[...allowedRails].join(', ')}]`,

@@ -8,10 +8,22 @@ import {
   RadhikaError,
   checkStackHealth,
   discoverCatalog,
+  evaluateDharmaShield,
+  evaluatePolicy,
   fetchFreeSample,
+  getAgentCard,
   getBtcNodeStatus,
+  getDharmaShieldStatus,
+  getPolicySpec,
+  getRouterModels,
+  getRouterStatus,
   inspect402,
+  invokeA2ASkill,
   paidFetch,
+  planRouter,
+  type DharmaEvaluationInput,
+  type PolicyEvaluationInput,
+  type RouterPlanInput,
 } from '@radhikachain/sdk'
 import { z } from 'zod'
 
@@ -31,7 +43,7 @@ function errorResult(err: unknown) {
 export function createRadhikaMcpServer(): McpServer {
   const server = new McpServer({
     name: 'radhikachain-mcp',
-    version: '0.1.0',
+    version: '0.2.0',
   })
 
   server.tool(
@@ -140,6 +152,161 @@ export function createRadhikaMcpServer(): McpServer {
           tempoBin: process.env.RADHIKA_TEMPO_BIN,
         })
         return textResult(res)
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_policy_spec',
+    'Read the reviewed 5-rule RadhikaAgent local policy specification (free, read-only)',
+    {},
+    async () => {
+      try {
+        return textResult(await getPolicySpec())
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'evaluate_policy',
+    'Evaluate a candidate agent operation against the local 5-rule policy (free, deterministic, no signing)',
+    {
+      accountName: z.string().describe('Dedicated Arc account name; only "rad-agent" is allowed'),
+      environment: z.enum(['testnet', 'mainnet']).optional().default('testnet'),
+      operation: z
+        .enum([
+          'signEvmMessage',
+          'signEvmHash',
+          'signEvmTypedData',
+          'signEvmTransaction',
+          'sendEvmTransaction',
+          'approve',
+          'revokeApproval',
+        ])
+        .optional()
+        .default('signEvmMessage'),
+      message: z.string().optional().describe('Message payload for signEvmMessage checks'),
+      allowSend: z.boolean().optional(),
+      humanConfirmed: z.boolean().optional(),
+      mainnetEnvFlag: z.string().optional(),
+      policy: z.record(z.unknown()).optional().describe('Optional policy JSON to audit'),
+      requiredPolicyId: z.string().optional(),
+    },
+    async ({ accountName, ...rest }) => {
+      try {
+        const input: PolicyEvaluationInput = { accountName, ...rest }
+        return textResult(await evaluatePolicy(input))
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_dharma_shield_status',
+    'Read DharmaGate + DharmaShield detector configuration and fail-closed posture (free, read-only)',
+    {},
+    async () => {
+      try {
+        return textResult(await getDharmaShieldStatus())
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'evaluate_dharma_shield',
+    'Evaluate a sandbox command, URL, secret-exfil or XDP signal input against DharmaGate + DharmaShield (free; returns deterministic verdict and SHA-256 commitment)',
+    {
+      input: z
+        .record(z.unknown())
+        .describe(
+          'Evaluation body: action (read|execute|network|secret), domain (general|radhika|jyotish|axiom|shiva|dfir), method, path, command, targetUrl, networkPolicy, humanApproved, secretDetected, rawPayloadExposed, signals',
+        ),
+    },
+    async ({ input }) => {
+      try {
+        return textResult(await evaluateDharmaShield(input as DharmaEvaluationInput))
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_router_models',
+    'List Jayah multi-provider router model aliases and domains (free, read-only)',
+    {},
+    async () => {
+      try {
+        return textResult(await getRouterModels())
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_router_status',
+    'Read sanitized Jayah router topology, tiers, and BudgetGuard telemetry (free, read-only)',
+    {},
+    async () => {
+      try {
+        return textResult(await getRouterStatus())
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'plan_router',
+    'Simulate zero-spend Jayah router provider selection with tier, cost estimate, and BudgetGuard reasons (free, deterministic)',
+    {
+      prompt: z.string().optional(),
+      model: z.string().optional(),
+      domain: z.string().optional(),
+      maxUsd: z.number().optional(),
+      allowPaid: z.boolean().optional(),
+      simulateAllConfigured: z.boolean().optional(),
+    },
+    async (input) => {
+      try {
+        return textResult(await planRouter(input as RouterPlanInput))
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'get_agent_card',
+    'Read the A2A v0.3 Agent Card from radhikachain.xyz/.well-known/agent.json (free, read-only)',
+    {},
+    async () => {
+      try {
+        return textResult(await getAgentCard())
+      } catch (err) {
+        return errorResult(err)
+      }
+    },
+  )
+
+  server.tool(
+    'invoke_a2a_skill',
+    'Invoke an A2A JSON-RPC skill on radhikachain.xyz/api/a2a. Free skills return immediately; paid skills return an error (HTTP 402) and require the SDK/CLI paid flow',
+    {
+      skill: z.string().describe('Skill id, e.g. arc.snapshot, or a paid mpp.* skill (paid skills return HTTP 402)'),
+      input: z.record(z.unknown()).optional().describe('Skill input object'),
+    },
+    async ({ skill, input = {} }) => {
+      try {
+        return textResult(await invokeA2ASkill(skill, input))
       } catch (err) {
         return errorResult(err)
       }

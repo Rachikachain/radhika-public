@@ -1,7 +1,7 @@
 {
   "name": "radhika-public",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Public TypeScript SDK, CLI, and MCP server for RadhikaChain paid & free agent endpoints",
   "license": "MIT",
   "homepage": "https://radhikachain.xyz",
@@ -22,9 +22,10 @@
     "test:parse-402": "node --test tests/e2e-parse-402.test.mjs",
     "test:free-live": "node --test tests/e2e-free-live.test.mjs",
     "test:budget-fail-closed": "node --test tests/e2e-budget-fail-closed.test.mjs",
-    "test:e2e": "npm run test:parse-402 && npm run test:free-live && npm run test:budget-fail-closed",
+    "test:e2e": "npm run test:parse-402 && npm run test:free-live && npm run test:budget-fail-closed && npm run test:features-live",
     "test": "npm run build && npm run test:unit && npm run test:e2e",
-    "pack:check": "npm pack --workspace=@radhikachain/sdk --dry-run && npm pack --workspace=@radhikachain/cli --dry-run && npm pack --workspace=@radhikachain/mcp --dry-run"
+    "pack:check": "npm pack --workspace=@radhikachain/sdk --dry-run && npm pack --workspace=@radhikachain/cli --dry-run && npm pack --workspace=@radhikachain/mcp --dry-run",
+    "test:features-live": "node --test tests/e2e-features-live.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

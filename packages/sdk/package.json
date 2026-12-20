@@ -1,6 +1,6 @@
 {
   "name": "@radhikachain/sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "TypeScript SDK for RadhikaChain dual-rail (MPP Tempo + x402 v2) endpoints, free samples, and BTC WSS node telemetry",
   "license": "MIT",
   "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/sdk",

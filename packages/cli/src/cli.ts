@@ -7,9 +7,21 @@ import {
   checkStackHealth,
   discoverCatalog,
   fetchFreeSample,
+  evaluateDharmaShield,
+  evaluatePolicy,
+  getAgentCard,
   getBtcNodeStatus,
+  getDharmaShieldStatus,
+  getPolicySpec,
+  getRouterModels,
+  getRouterStatus,
   inspect402,
+  invokeA2ASkill,
   paidFetch,
+  planRouter,
+  type DharmaEvaluationInput,
+  type PolicyEvaluationInput,
+  type RouterPlanInput,
 } from '@radhikachain/sdk'
 
 interface ParsedArgs {
@@ -62,12 +74,38 @@ function usage(): string {
     '  radhika btc-status [--ws <wss://...>]',
     '  radhika health',
     '  radhika call <url-or-path> --max-spend <usd> [--rail auto|tempo|x402|evm] [--method GET|POST] [--body <json>] [--dry-run] [--tempo-bin <path>]',
+    '  radhika policy-spec',
+    '  radhika policy-evaluate --body <json>',
+    '  radhika dharma-status',
+    '  radhika dharma-evaluate --body <json>',
+    '  radhika router-models',
+    '  radhika router-status',
+    '  radhika router-plan [--body <json>]',
+    '  radhika agent-card',
+    '  radhika a2a <skill> [--input <json>]',
   ].join('\n')
 }
 
 function flagStr(flags: Record<string, string | boolean>, key: string): string | undefined {
   const v = flags[key]
   return typeof v === 'string' ? v : undefined
+}
+
+function parseJsonObjectFlag(
+  flags: Record<string, string | boolean>,
+  key: string,
+  required: boolean,
+): Record<string, unknown> | undefined {
+  const raw = flagStr(flags, key)
+  if (!raw) {
+    if (required) throw new Error(`Missing --${key} <json-object>`)
+    return undefined
+  }
+  const parsed: unknown = JSON.parse(raw)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`--${key} must be a JSON object`)
+  }
+  return parsed as Record<string, unknown>
 }
 
 export async function runCli(argv: string[]): Promise<number> {
@@ -124,6 +162,60 @@ export async function runCli(argv: string[]): Promise<number> {
     const report = await checkStackHealth()
     console.log(JSON.stringify(report, null, 2))
     return report.ok ? 0 : 1
+  }
+
+  if (command === 'policy-spec') {
+    console.log(JSON.stringify(await getPolicySpec(), null, 2))
+    return 0
+  }
+
+  if (command === 'policy-evaluate') {
+    const body = parseJsonObjectFlag(flags, 'body', true) as PolicyEvaluationInput
+    console.log(JSON.stringify(await evaluatePolicy(body), null, 2))
+    return 0
+  }
+
+  if (command === 'dharma-status') {
+    console.log(JSON.stringify(await getDharmaShieldStatus(), null, 2))
+    return 0
+  }
+
+  if (command === 'dharma-evaluate') {
+    const body = parseJsonObjectFlag(flags, 'body', true) as DharmaEvaluationInput
+    console.log(JSON.stringify(await evaluateDharmaShield(body), null, 2))
+    return 0
+  }
+
+  if (command === 'router-models') {
+    console.log(JSON.stringify(await getRouterModels(), null, 2))
+    return 0
+  }
+
+  if (command === 'router-status') {
+    console.log(JSON.stringify(await getRouterStatus(), null, 2))
+    return 0
+  }
+
+  if (command === 'router-plan') {
+    const body = (parseJsonObjectFlag(flags, 'body', false) ?? {}) as RouterPlanInput
+    console.log(JSON.stringify(await planRouter(body), null, 2))
+    return 0
+  }
+
+  if (command === 'agent-card') {
+    console.log(JSON.stringify(await getAgentCard(), null, 2))
+    return 0
+  }
+
+  if (command === 'a2a') {
+    const skill = positionals[0]
+    if (!skill) {
+      console.error('Missing <skill> (for example: arc.snapshot)')
+      return 2
+    }
+    const input = parseJsonObjectFlag(flags, 'input', false) ?? {}
+    console.log(JSON.stringify(await invokeA2ASkill(skill, input), null, 2))
+    return 0
   }
 
   if (command === 'call') {

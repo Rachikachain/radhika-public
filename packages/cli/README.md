@@ -1,12 +1,33 @@
 # @radhikachain/cli
 
-CLI (`radhika`) for inspecting 402 payment challenges, reading free RadhikaChain samples, querying `wss://btc.radhikachain.xyz/ws`, and executing fail-closed paid requests.
+Zero-secret CLI (`radhika`) for RadhikaChain paid/free agent resources, free control-plane features, and live BTC node telemetry.
+
+- **Published:** `0.1.1` on npm
+- **Repository:** `0.2.0` (adds the free feature commands below; not yet published)
 
 ```bash
-radhika catalog --free-only
-radhika parse-402 /recursos/signals
-radhika free /recursos/muestra/signals
-radhika btc-status
-radhika health
-radhika call /recursos/signals --max-spend 0.02 --dry-run
+npx -y @radhikachain/cli catalog --free-only
+npx -y @radhikachain/cli inspect /recursos/signals     # decode 402, no payment
+npx -y @radhikachain/cli free /recursos/muestra/signals
+npx -y @radhikachain/cli btc-status
+npx -y @radhikachain/cli health
+npx -y @radhikachain/cli call /recursos/signals --max-spend 0.02 --dry-run
 ```
+
+## Free feature commands (`0.2.0`)
+
+```bash
+radhika policy-spec
+radhika policy-evaluate --body '{"accountName":"rad-agent","environment":"testnet","operation":"signEvmMessage","message":"radhika-agent/policy-check:v1"}'
+radhika dharma-status
+radhika dharma-evaluate --body '{"action":"network","domain":"general","targetUrl":"https://example.com","command":"curl https://example.com"}'
+radhika router-models
+radhika router-status
+radhika router-plan --body '{"prompt":"Summarize Arc intent policy"}'
+radhika agent-card
+radhika a2a policy.evaluate --input '{"accountName":"rad-agent","environment":"testnet","operation":"signEvmMessage","message":"radhika-agent/policy-check:v1"}'
+```
+
+Fail-closed defaults: `--max-spend` / `RADHIKA_MAX_SPEND_USD` default to `0`, so no paid request can proceed without an explicit budget. Real payments additionally require `--tempo-bin` / `RADHIKA_TEMPO_BIN` or your own SDK signer.
+
+Full command reference: [`docs/cli.md`](https://github.com/deliciosoradha/radhika-public/blob/main/docs/cli.md)

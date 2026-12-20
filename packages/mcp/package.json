@@ -1,6 +1,6 @@
 {
   "name": "@radhikachain/mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "MCP stdio server for RadhikaChain dual-rail MPP/x402 endpoints, free telemetry previews, and live BTC node WSS status",
   "license": "MIT",
   "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/mcp",
@@ -22,7 +22,7 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
-    "@radhikachain/sdk": "^0.1.1",
+    "@radhikachain/sdk": "^0.2.0",
     "zod": "^3.25.67"
   },
   "keywords": [
