@@ -75,7 +75,7 @@ export interface ChainWindow {
   tip: ChainTip
   headers: VerifiedHeader[]
   headersSinceCheckpoint: number
-  source: 'rpc' | 'peer'
+  source: 'rpc' | 'peer' | 'gateway'
   errors: string[]
 }
 
@@ -88,7 +88,7 @@ export interface PeerConfig {
   checkpointHeight: number
   checkpointHash: string
   activationTime: number
-  source: 'rpc' | 'peer'
+  source: 'rpc' | 'peer' | 'gateway'
   sourceUrl?: string
   rpcUrl?: string
   rpcUser?: string
@@ -328,7 +328,7 @@ export async function fetchPeerWindow(sourceUrl: string, config: PeerConfig): Pr
   return assembleWindow(config, headers, 'peer')
 }
 
-export function assembleWindow(config: PeerConfig, headers: VerifiedHeader[], source: 'rpc' | 'peer'): ChainWindow {
+export function assembleWindow(config: PeerConfig, headers: VerifiedHeader[], source: 'rpc' | 'peer' | 'gateway'): ChainWindow {
   const errors: string[] = []
   const checkpointHash = config.checkpointHash.toLowerCase()
   const first = headers[0]
@@ -376,7 +376,140 @@ export function windowIsVerified(window: ChainWindow): boolean {
   return window.errors.length === 0 && window.tip.verified && window.headers.every((h) => h.validation.ok)
 }
 
+interface WsPending {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+}
+
+class WsRpc {
+  private pending = new Map<number, WsPending>()
+  private nextId = 1
+  private closed = false
+
+  private constructor(private readonly ws: WebSocket) {
+    ws.addEventListener('message', (event: MessageEvent) => {
+      let msg: any
+      try {
+        msg = JSON.parse(typeof event.data === 'string' ? event.data : String(event.data))
+      } catch {
+        return
+      }
+      if (msg?.id === undefined || !this.pending.has(Number(msg.id))) return
+      const entry = this.pending.get(Number(msg.id))!
+      this.pending.delete(Number(msg.id))
+      if (msg.error) entry.reject(new Error(String(msg.error.message ?? 'gateway error')))
+      else entry.resolve(msg.result)
+    })
+    const fail = () => {
+      this.closed = true
+      for (const [, entry] of this.pending) entry.reject(new Error('gateway websocket closed'))
+      this.pending.clear()
+    }
+    ws.addEventListener('close', fail)
+    ws.addEventListener('error', fail)
+  }
+
+  static async connect(url: string, timeoutMs = 15000): Promise<WsRpc> {
+    const ws = new WebSocket(url)
+    const rpc = new WsRpc(ws)
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`gateway connect timeout: ${url}`)), timeoutMs)
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve() }, { once: true })
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error(`gateway connect failed: ${url}`)) }, { once: true })
+    })
+    return rpc
+  }
+
+  call(method: string, params: unknown): Promise<unknown> {
+    if (this.closed) return Promise.reject(new Error('gateway websocket closed'))
+    const id = this.nextId++
+    const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`gateway timeout: ${method}`))
+      }, 30000)
+      this.pending.set(id, {
+        resolve: (value: unknown) => { clearTimeout(timer); resolve(value) },
+        reject: (error: Error) => { clearTimeout(timer); reject(error) },
+      })
+      try {
+        this.ws.send(payload)
+      } catch (err) {
+        this.pending.delete(id)
+        clearTimeout(timer)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
+    })
+  }
+
+  close(): void {
+    this.closed = true
+    try { this.ws.close() } catch {}
+  }
+}
+
+/** Rebuild the 80-byte header hex from the gateway's parsed getblockheader fields. */
+export function serializeGatewayHeader(header: Record<string, unknown>): string {
+  const raw = Buffer.alloc(80)
+  raw.writeUInt32LE(Number(header.version) >>> 0, 0)
+  const prev = typeof header.previousblockhash === 'string' ? header.previousblockhash : ''
+  if (prev) Buffer.from(prev, 'hex').reverse().copy(raw, 4)
+  const merkle = typeof header.merkleroot === 'string' ? header.merkleroot : ''
+  if (!merkle) throw new Error('gateway header missing merkleroot')
+  Buffer.from(merkle, 'hex').reverse().copy(raw, 36)
+  raw.writeUInt32LE(Number(header.time) >>> 0, 68)
+  raw.writeUInt32LE(Number.parseInt(String(header.bits), 16) >>> 0, 72)
+  raw.writeUInt32LE(Number(header.nonce) >>> 0, 76)
+  return raw.toString('hex')
+}
+
+async function fetchGatewayWindow(config: PeerConfig): Promise<ChainWindow> {
+  if (!config.sourceUrl) throw new Error('DS_SOURCE_URL required for gateway source')
+  const ws = await WsRpc.connect(config.sourceUrl)
+  try {
+    const status = (await ws.call('status', [])) as any
+    const tipHeight = Number(status?.blocks)
+    if (!Number.isFinite(tipHeight)) throw new Error('gateway status: missing blocks')
+    if (tipHeight < config.checkpointHeight) {
+      throw new Error(`gateway tip height ${tipHeight} is below checkpoint ${config.checkpointHeight}`)
+    }
+    if (tipHeight - config.checkpointHeight > config.maxHeaders!) {
+      throw new Error(`gateway tip advanced by too many blocks (${tipHeight - config.checkpointHeight})`)
+    }
+    const headers: VerifiedHeader[] = []
+    for (let height = config.checkpointHeight; height <= tipHeight; height += 1) {
+      const blockhash = (await ws.call('blockhash', { height })) as any
+      const fields = (await ws.call('header', { height })) as any
+      if (!fields || typeof fields !== 'object') throw new Error(`gateway header(${height}): bad result`)
+      const headerHex = serializeGatewayHeader(fields)
+      const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
+      const claimedHash = String(blockhash?.hash ?? fields.hash ?? '').toLowerCase()
+      const parsed = parseHeaderHex(headerHex)
+      headers.push({
+        height,
+        headerHex,
+        hash: claimedHash || verification.headerHash.toLowerCase(),
+        time: parsed.time,
+        bits: parsed.bits,
+        nonce: parsed.nonce,
+        validation: {
+          ok: verification.ok,
+          pokRequired: verification.pokRequired,
+          validationPath: verification.validationPath,
+          karmaHash: verification.karmaHash,
+          effectiveTarget: verification.effectiveTarget,
+          reason: verification.reasons[0],
+        },
+      })
+    }
+    return assembleWindow(config, headers, 'gateway')
+  } finally {
+    ws.close()
+  }
+}
+
 export async function fetchChainWindow(config: PeerConfig): Promise<ChainWindow> {
+  if (config.source === 'gateway') return fetchGatewayWindow(config)
   if (config.source === 'peer') {
     if (!config.sourceUrl) throw new Error('DS_SOURCE_URL required for peer source')
     return fetchPeerWindow(config.sourceUrl, config)

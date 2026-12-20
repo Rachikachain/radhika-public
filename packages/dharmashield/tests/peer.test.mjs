@@ -14,6 +14,7 @@ import {
   signPayload,
 } from '../dist/peer.js'
 import { verifyBlockHeader } from '../dist/pok.js'
+import { serializeGatewayHeader } from '../dist/peer.js'
 import { RADH_KARMA_ACTIVATION_TIME } from '../dist/constants.js'
 
 function makeHeader({ prevDisplay, time, bits = 0x207fffff }) {
@@ -186,4 +187,25 @@ test('peer-source sync rejects a wrong checkpoint', async () => {
     }
     await assert.rejects(() => fetchPeerWindow(config.sourceUrl, config), /checkpoint mismatch/)
   })
+})
+
+test('gateway header serialization reconstructs the real archived tip', () => {
+  // Fields as returned by the public RADH gateway (getblockheader, parsed).
+  const fields = {
+    hash: '1e04b1c36196c0bca1df1aa408da3d8a294fcd179fba3a5343c87aca48884b4b',
+    height: 218078,
+    version: 536870916,
+    merkleroot: '0b6b50d916840b8266ebf82919fd64899ee5e6563d5d44b3fde51493297b3f26',
+    time: 1788804985,
+    nonce: 0,
+    bits: '0203ff00',
+    previousblockhash: '952731525fa55978ed15cd4267160cd80d241f30f36b544e2dd13a763842f682',
+  }
+  const hex = serializeGatewayHeader(fields)
+  assert.equal(hex.length, 160)
+  const ver = verifyBlockHeader(hex)
+  assert.equal(ver.headerHash, fields.hash)
+  assert.equal(ver.time, fields.time)
+  assert.equal(ver.bits, fields.bits)
+  assert.equal(ver.nonce, fields.nonce)
 })

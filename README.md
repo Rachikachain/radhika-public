@@ -21,7 +21,7 @@ This repository contains the open client tooling (**SDK, CLI, MCP server**), ver
 | [`@radhikachain/sdk`](packages/sdk) | npm `0.1.1`; repo `0.2.0` | `parse402`, fail-closed `enforceBudget` / `paidFetch`, `discoverCatalog`, `fetchFreeSample`, BTC WSS helpers, plus `0.2.0` helpers for policy, Dharma Shield, router plan, agent card, and A2A free skills |
 | [`@radhikachain/cli`](packages/cli) | npm `0.1.1`; repo `0.2.0` | `radhika` CLI for catalog, 402 inspection, free feeds, BTC status, health, fail-closed paid calls, policy, Dharma Shield, router, A2A |
 | [`@radhikachain/mcp`](packages/mcp) | npm `0.1.1`; repo `0.2.0` | `radhika-mcp` stdio MCP server (15 tools in `0.2.0`, 6 in `0.1.1`) for MCP clients such as Claude Desktop, Cursor, and OpenCode |
-| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.0` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
+| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.0`; repo `0.1.1` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
 
 `0.2.0` is built and tested on `main`; it is not yet published to npm. The install-once, zero-install quickstart below works on the published `0.1.1` packages. See [docs/cli.md](docs/cli.md) for the command matrix.
 
