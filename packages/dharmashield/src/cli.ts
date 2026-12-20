@@ -8,6 +8,7 @@ import {
   RADH_CHECKPOINT,
 } from './constants.js'
 import { verifyBlockHeader, buildPokReceipt, type KarmaCommitment } from './pok.js'
+import { runSecurityBenchmark, formatBenchmarkReport } from './benchmark.js'
 import {
   defaultPeerConfig,
   runPeer,
@@ -51,6 +52,7 @@ function usage(): string {
     '  dharmashield verify --header <hex> [--karma-score N] [--prana-burned N] [--validator-age-blocks N] [--json]',
     '  dharmashield submit --header <hex> [--karma-score N] [--prana-burned N] [--validator-age-blocks N] [--base-url <origin>] [--json]',
     '  dharmashield skill [--json]',
+    '  dharmashield benchmark [--base-url <origin>] [--timeout-ms <ms>] [--json]',
     '  dharmashield peer [--peer-id <id>] [--source rpc|peer] [--rpc-url <url>] [--source-url <url>] [--listen <host:port>] [--keys-file <path>] [--poll-ms <ms>]',
     '  dharmashield keygen --key-file <path> --peer-id <id>',
     '  dharmashield keygen --list-public --key-file <path>',
@@ -199,6 +201,16 @@ async function run(): Promise<void> {
     else process.stdout.write(text)
     return
   }
+  if (command === 'benchmark') {
+    const report = await runSecurityBenchmark({
+      baseUrl: flagBase(flags),
+      timeoutMs: flagNum(flags, 'timeout-ms', 20_000),
+    })
+    process.stdout.write((flagBool(flags, 'json') ? JSON.stringify(report, null, 2) : formatBenchmarkReport(report)) + '\n')
+    process.exitCode = report.summary.fail === 0 ? 0 : 1
+    return
+  }
+
   if (command === 'status' || command === 'karma') {
     const result = await getKarma(flagBase(flags))
     const out = flagBool(flags, 'json') ? { status: result.status, response: result.json } : result.json

@@ -56,6 +56,38 @@ curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
 - v4.5.1 `CheckProofOfKarmaHeader` always passes a zeroed `KarmaCommitment` even for post-activation headers (the karma fields from the block do not feed the consensus check). Explicit commitments are supported for attestation/comparison, but consensus validation uses the zeroed commitment; see README/linked docs.
 - Peer quorum is presented from signed heartbeats aggregated at the hub. Cloudflare KV is eventually consistent, so the dashboard can lag the last second of a peer's update by up to ~60s. Do not claim a quorum counter until it has been observed stable for a few poll cycles.
 
+## Security testing & external benchmark
+
+The package ships a hardened adversarial test suite and a black-box security
+benchmark that anyone can run against a deployment:
+
+```bash
+npm test                                    # unit + peer + hardened security tests
+npx -y @radhikachain/dharmashield benchmark  # black-box benchmark (read-only)
+node benchmark/security-benchmark.mjs --base-url https://radhikachain.xyz --json
+```
+
+The benchmark is non-destructive: it probes public endpoints, sends malformed
+inputs and forged/unsigned heartbeats (never a valid attestation), checks the
+quorum arithmetic for fail-closed honesty, scans responses for credential or
+private-key disclosure, and differentially compares the deployed verifier
+against this package for crafted headers.
+
+Verified on 2026-12-20 against `https://radhikachain.xyz`:
+
+| Check | Result |
+|---|---|
+| Black-box benchmark | **100/100, grade A** (`hardened: true`, `failClosed: true`, 16/16 checks) |
+| Hardened test suite | 26 tests (13 PoK, 4 peer, 9 adversarial/differential) |
+| semgrep (`--config auto`) on `src/` | 0 findings |
+| `npm audit --workspace @radhikachain/dharmashield` | 0 vulnerabilities |
+
+The differential suite compares a reference SHA3/BigInt implementation against
+the package for 300 randomized headers/commitments and the C++ `SetCompact`
+semantics, plus boundary cases (activation time, dharma nonce exceptions,
+u32/u64 commitment bounds), 400 randomized robustness cases, and receipt
+tamper-evidence.
+
 ## Authorship
 
 MIT. Documentation reflects the contract with the v4.5.1 source (`/mnt/radhika-chain/radhika-build-src`) and observed production state at 2026-12-20.

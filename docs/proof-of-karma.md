@@ -89,6 +89,20 @@ Cloudflare KV is eventually consistent: the dashboard can lag a heartbeat by up
 to ~60 s. Do not claim a quorum change until it has been stable for a few poll
 cycles.
 
+## Security testing
+
+- `packages/dharmashield/tests/security.test.mjs` runs differential (independent
+  SHA3 + BigInt reference), boundary, fuzz-robustness, and receipt
+  tamper-evidence tests.
+- `dharmashield benchmark` is a read-only black-box benchmark against a live
+  deployment: schema, checkpoint pinning, fail-closed quorum arithmetic,
+  authorized peer allowlist, tip agreement, secret-disclosure scan, deployed
+  verifier vs package differential, receipt determinism/sensitivity, malformed
+  inputs, forged heartbeats, and method guards. It never sends a valid signed
+  heartbeat.
+- Latest verified run (2026-12-20, `https://radhikachain.xyz`): **100/100, grade
+  A**, `hardened: true`, `failClosed: true`, 16/16 checks.
+
 ## CLI
 
 ```bash

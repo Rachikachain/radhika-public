@@ -31,11 +31,16 @@
     "./peer": {
       "types": "./dist/peer.d.ts",
       "import": "./dist/peer.js"
+    },
+    "./benchmark": {
+      "types": "./dist/benchmark.d.ts",
+      "import": "./dist/benchmark.js"
     }
   },
   "files": [
     "dist",
     "skill",
+    "benchmark",
     "README.md"
   ],
   "dependencies": {
@@ -48,7 +53,8 @@
     "build": "tsc -b",
     "typecheck": "tsc -b --noEmit",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "benchmark": "npm run build && node benchmark/security-benchmark.mjs"
   },
   "keywords": [
     "radhikachain",
