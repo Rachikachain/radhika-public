@@ -1,0 +1,578 @@
+// DharmaShield validator peer: deterministic chain verification + signed attestations.
+//
+// This module is used by the `dharmashield peer` CLI command. It never mines,
+// signs transactions, or gates access to consensus. It verifies RADH headers
+// according to the v4.5.1 PoK rules and publishes signed heartbeats to a
+// public hub endpoint. Failures are surfaced as status, never silently synced.
+
+import { createServer, type Server } from 'node:http'
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import {
+  RADH_CHECKPOINT,
+  RADH_KARMA_ACTIVATION_TIME,
+  PEER_HEARTBEAT_TTL_SECONDS,
+  PEER_SPEC,
+  type PeerId,
+} from './constants.js'
+import {
+  decodeCompactTarget,
+  headerHashDisplay,
+  parseHeaderHex,
+  verifyBlockHeader,
+  bytesToHex,
+  type ParsedHeader,
+} from './pok.js'
+
+export interface KeyEntry {
+  publicJwk: JsonWebKey
+  privateJwk: JsonWebKey
+}
+
+export interface PrivateKeyFile {
+  [peerId: string]: KeyEntry
+}
+
+export interface ChainCheckpoint {
+  height: number
+  hash: string
+}
+
+export interface VerifiedHeader {
+  height: number
+  headerHex: string
+  hash: string
+  time: number
+  bits: number
+  nonce: number
+  validation: {
+    ok: boolean
+    pokRequired: boolean
+    validationPath: 'pre-activation' | 'proof-of-karma'
+    karmaHash?: string
+    effectiveTarget?: string
+    reason?: string
+  }
+}
+
+export interface ChainTip {
+  height: number
+  hash: string
+  headerHex: string
+  time: number
+  bits: number
+  nonce: number
+  prevHashDisplay: string
+  path: 'pre-activation' | 'proof-of-karma'
+  pokRequired: boolean
+  verified: boolean
+  reason?: string
+}
+
+export interface ChainWindow {
+  checkpoint: ChainCheckpoint
+  tip: ChainTip
+  headers: VerifiedHeader[]
+  headersSinceCheckpoint: number
+  source: 'rpc' | 'peer'
+  errors: string[]
+}
+
+export interface PeerConfig {
+  peerId: string
+  keysFile: string
+  listenHost: string
+  listenPort: number
+  pollMs: number
+  checkpointHeight: number
+  checkpointHash: string
+  activationTime: number
+  source: 'rpc' | 'peer'
+  sourceUrl?: string
+  rpcUrl?: string
+  rpcUser?: string
+  rpcPass?: string
+  hubUrl?: string
+  maxHeaders?: number
+}
+
+export interface PeerState {
+  peerId: string
+  startedAt: string
+  status: 'boot' | 'syncing' | 'synced' | 'degraded'
+  lastSyncAt?: string
+  lastError?: string
+  window?: ChainWindow
+  quorum?: unknown
+  syncCount: number
+}
+
+export interface PubKeyCert {
+  peerId: string
+  publicJwk: JsonWebKey
+  fingerprint: string
+}
+
+function b64u(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function b64uDecode(b64: string): Uint8Array {
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))
+  return new Uint8Array(Buffer.from(b64.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64'))
+}
+
+function fingerprintOfPublicJwk(publicJwk: JsonWebKey): string {
+  const canonical = JSON.stringify({ kty: publicJwk.kty, crv: publicJwk.crv, x: publicJwk.x, y: publicJwk.y })
+  return createHash('sha256').update(canonical).digest('hex').slice(0, 16)
+}
+
+export async function generateKeyEntry(): Promise<KeyEntry> {
+  const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+  const privateJwk = await crypto.subtle.exportKey('jwk', key.privateKey)
+  const publicJwk = await crypto.subtle.exportKey('jwk', key.publicKey)
+  return { publicJwk, privateJwk }
+}
+
+export async function writeKeyEntry(keysFile: string, peerId: string, entry: KeyEntry): Promise<PubKeyCert> {
+  let existing: PrivateKeyFile = {}
+  try {
+    existing = JSON.parse(await readFile(keysFile, 'utf8')) as PrivateKeyFile
+  } catch {
+    existing = {}
+  }
+  if (existing[peerId]?.privateJwk && existing[peerId]?.publicJwk) {
+    throw new Error(`peer identity already exists for ${peerId} in ${keysFile}; refusing to overwrite`)
+  }
+  existing[peerId] = entry
+  writeFileSync(keysFile, JSON.stringify(existing, null, 2), { mode: 0o600 })
+  try { chmodSync(keysFile, 0o600) } catch {}
+  return { peerId, publicJwk: entry.publicJwk, fingerprint: fingerprintOfPublicJwk(entry.publicJwk) }
+}
+
+export function publicCerts(keysFile: string): PubKeyCert[] {
+  const file = JSON.parse(readFileSync(keysFile, 'utf8')) as PrivateKeyFile
+  return Object.entries(file).map(([peerId, entry]) => ({
+    peerId,
+    publicJwk: entry.publicJwk,
+    fingerprint: fingerprintOfPublicJwk(entry.publicJwk),
+  }))
+}
+
+export async function loadPrivateKey(keysFile: string, peerId: string): Promise<JsonWebKey> {
+  const file = JSON.parse(await readFile(keysFile, 'utf8')) as PrivateKeyFile
+  const entry = file[peerId]
+  if (!entry?.privateJwk) throw new Error(`no private key found for peer ${peerId}`)
+  return entry.privateJwk
+}
+
+export async function signPayload(privateJwk: JsonWebKey, payload: object): Promise<{ payloadB64url: string; signatureB64url: string }> {
+  const key = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(payload))
+  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, payloadBytes)
+  return { payloadB64url: b64u(payloadBytes), signatureB64url: b64u(new Uint8Array(signature)) }
+}
+
+export function b64uEncodeBytes(bytes: Uint8Array): string { return b64u(bytes) }
+export function b64uDecodeBytes(value: string): Uint8Array { return b64uDecode(value) }
+
+export function defaultPeerConfig(overrides: Partial<PeerConfig> = {}): PeerConfig {
+  return {
+    peerId: overrides.peerId || process.env.DS_PEER_ID || 'host',
+    keysFile: overrides.keysFile || process.env.DS_KEYS_FILE || './keys.json',
+    listenHost: overrides.listenHost || process.env.DS_LISTEN_HOST || '127.0.0.1',
+    listenPort: overrides.listenPort ?? Number(process.env.DS_LISTEN_PORT || 8787),
+    pollMs: overrides.pollMs ?? Number(process.env.DS_POLL_MS || 15000),
+    checkpointHeight: overrides.checkpointHeight ?? Number(process.env.DS_CHECKPOINT_HEIGHT || RADH_CHECKPOINT.height),
+    checkpointHash: overrides.checkpointHash || process.env.DS_CHECKPOINT_HASH || RADH_CHECKPOINT.hash,
+    activationTime: overrides.activationTime ?? RADH_KARMA_ACTIVATION_TIME,
+    source: overrides.source || (process.env.DS_SOURCE as any) || 'rpc',
+    sourceUrl: overrides.sourceUrl || process.env.DS_SOURCE_URL || undefined,
+    rpcUrl: overrides.rpcUrl || process.env.DS_RPC_URL || process.env.BTC_RPC_URL || 'http://127.0.0.1:8332',
+    rpcUser: overrides.rpcUser || process.env.DS_RPC_USER || process.env.BTC_RPC_USER || '',
+    rpcPass: overrides.rpcPass || process.env.DS_RPC_PASS || process.env.BTC_RPC_PASS || '',
+    hubUrl: overrides.hubUrl || process.env.DS_HUB_URL || 'https://radhikachain.xyz',
+    maxHeaders: overrides.maxHeaders ?? 1024,
+  }
+}
+
+async function rpcCall(rpcUrl: string, rpcUser: string, rpcPass: string, method: string, params: unknown[]): Promise<unknown> {
+  const url = rpcUrl.replace(/\/+$/, '') + '/'
+  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' }
+  if (rpcUser || rpcPass) {
+    headers.authorization = 'Basic ' + Buffer.from(`${rpcUser}:${rpcPass}`, 'utf8').toString('base64')
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ jsonrpc: '1.0', id: 'dharmashield', method, params }),
+    signal: AbortSignal.timeout(30000),
+  })
+  const text = await res.text()
+  let parsed: any
+  try { parsed = JSON.parse(text) } catch { throw new Error(`RPC ${method}: non-JSON response (HTTP ${res.status})`) }
+  if (parsed?.error) throw new Error(`RPC ${method}: ${parsed.error.message || JSON.stringify(parsed.error)}`)
+  return parsed?.result
+}
+
+async function fetchRpcWindow(config: PeerConfig): Promise<ChainWindow> {
+  const info = await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockchaininfo', []) as any
+  const tipHeight = Number(info?.blocks)
+  if (!Number.isFinite(tipHeight)) throw new Error('getblockchaininfo: missing blocks')
+  if (tipHeight < config.checkpointHeight) {
+    throw new Error(`tip height ${tipHeight} is below checkpoint ${config.checkpointHeight}`)
+  }
+  const rangeStart = config.checkpointHeight
+  const rangeEnd = tipHeight
+  if (rangeEnd - rangeStart > config.maxHeaders!) {
+    throw new Error(`tip advanced by too many blocks (${rangeEnd - rangeStart}); refusing unbounded sync`)
+  }
+  const headers: VerifiedHeader[] = []
+  for (let height = rangeStart; height <= rangeEnd; height += 1) {
+    const hash = (await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockhash', [height])) as string
+    if (!hash || hash.length !== 64) throw new Error(`getblockhash(${height}): bad hash`)
+    const headerHex = (await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockheader', [hash, false])) as string
+    if (!/^[0-9a-f]{160}$/.test(headerHex)) throw new Error(`getblockheader(${height}): bad hex`)
+    const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
+    headers.push({
+      height,
+      headerHex,
+      hash,
+      time: verification.time ?? parseHeaderHex(headerHex).time,
+      bits: parseHeaderHex(headerHex).bits,
+      nonce: parseHeaderHex(headerHex).nonce,
+      validation: {
+        ok: verification.ok,
+        pokRequired: verification.pokRequired,
+        validationPath: verification.validationPath,
+        karmaHash: verification.karmaHash,
+        effectiveTarget: verification.effectiveTarget,
+        reason: verification.reasons[0],
+      },
+    })
+  }
+  if (headers.length === 0) throw new Error('empty chain window')
+  return assembleWindow(config, headers, 'rpc')
+}
+
+export async function fetchPeerWindow(sourceUrl: string, config: PeerConfig): Promise<ChainWindow> {
+  const url = sourceUrl.replace(/\/+$/, '') + '/chain/tip'
+  const res = await fetch(url, { signal: AbortSignal.timeout(30000) })
+  if (!res.ok) throw new Error(`peer source ${res.status}`)
+  const data = await res.json() as any
+  if (!data || typeof data !== 'object') throw new Error('peer source returned non-object')
+  const checkpointHeight = Number(data.checkpoint?.height)
+  const checkpointHash = String(data.checkpoint?.hash ?? '')
+  const tipHeight = Number(data.tip?.height)
+  const tip = data.tip
+  if (checkpointHeight !== config.checkpointHeight || checkpointHash.toLowerCase() !== config.checkpointHash.toLowerCase()) {
+    throw new Error('peer checkpoint mismatch')
+  }
+  if (tipHeight < config.checkpointHeight) throw new Error('peer tip below checkpoint')
+  const range = Number(tipHeight) - Number(config.checkpointHeight)
+  if (range > config.maxHeaders!) throw new Error(`peer advanced too far (${range})`)
+
+  const headers: VerifiedHeader[] = []
+  if (!tip || typeof tip.headerHex !== 'string') throw new Error('peer source missing tip')
+  const checkpointRaw = tip.checkpointHeaderHex
+  // We trust the peer-reported window as untrusted input; re-verify from the start.
+  const windowHeaders: any[] = Array.isArray(data.headers) ? data.headers : []
+  if (checkpointHeight === tipHeight) {
+    const verification = verifyBlockHeader(tip.headerHex, { activationTime: config.activationTime })
+    headers.push({
+      height: tipHeight,
+      headerHex: tip.headerHex,
+      hash: tip.hash,
+      time: verification.time ?? parseHeaderHex(tip.headerHex).time,
+      bits: parseHeaderHex(tip.headerHex).bits,
+      nonce: parseHeaderHex(tip.headerHex).nonce,
+      validation: {
+        ok: verification.ok,
+        pokRequired: verification.pokRequired,
+        validationPath: verification.validationPath,
+        karmaHash: verification.karmaHash,
+        effectiveTarget: verification.effectiveTarget,
+        reason: verification.reasons[0],
+      },
+    })
+  } else {
+    if (windowHeaders.length < tipHeight - checkpointHeight + 1) {
+      throw new Error('peer source missing header window')
+    }
+    for (let i = 0; i < windowHeaders.length; i += 1) {
+      const entry = windowHeaders[i]
+      const headerHex = String(entry.headerHex ?? '')
+      const height = Number(entry.height)
+      if (!/^[0-9a-f]{160}$/.test(headerHex)) throw new Error('invalid headerHex in window')
+      if (height !== checkpointHeight + i) throw new Error('header height skipped')
+      const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
+      headers.push({
+        height,
+        headerHex,
+        hash: entry.hash,
+        time: verification.time ?? parseHeaderHex(headerHex).time,
+        bits: parseHeaderHex(headerHex).bits,
+        nonce: parseHeaderHex(headerHex).nonce,
+        validation: {
+          ok: verification.ok,
+          pokRequired: verification.pokRequired,
+          validationPath: verification.validationPath,
+          karmaHash: verification.karmaHash,
+          effectiveTarget: verification.effectiveTarget,
+          reason: verification.reasons[0],
+        },
+      })
+    }
+  }
+  return assembleWindow(config, headers, 'peer')
+}
+
+export function assembleWindow(config: PeerConfig, headers: VerifiedHeader[], source: 'rpc' | 'peer'): ChainWindow {
+  const errors: string[] = []
+  const checkpointHash = config.checkpointHash.toLowerCase()
+  const first = headers[0]
+  if (first?.height !== config.checkpointHeight) errors.push(`first header height ${first?.height} expected ${config.checkpointHeight}`)
+  if (first && (first.hash.toLowerCase() !== checkpointHash)) errors.push('checkpoint hash mismatch')
+  for (let i = 1; i < headers.length; i += 1) {
+    const parent = headers[i - 1]
+    const child = headers[i]
+    if (parent.height + 1 !== child.height) errors.push(`non-contiguous heights at ${child.height}`)
+    const childParsed = parseHeaderHex(child.headerHex)
+    if (childParsed.previousBlockHashDisplay !== parent.hash.toLowerCase()) {
+      errors.push(`header ${child.height} parent hash mismatch`)
+      break
+    }
+  }
+  for (const h of headers) {
+    if (!h.validation.ok) errors.push(`header ${h.height} rejected: ${h.validation.reason ?? 'invalid'}`)
+  }
+  const tipHeader = headers[headers.length - 1]
+  const tipParsed = parseHeaderHex(tipHeader.headerHex)
+  const tip: ChainTip = {
+    height: tipHeader.height,
+    hash: tipHeader.hash,
+    headerHex: tipHeader.headerHex,
+    time: tipHeader.time,
+    bits: tipHeader.bits,
+    nonce: tipHeader.nonce,
+    prevHashDisplay: tipParsed.previousBlockHashDisplay,
+    path: tipHeader.validation.validationPath,
+    pokRequired: tipHeader.validation.pokRequired,
+    verified: errors.length === 0,
+    reason: errors[0],
+  }
+  return {
+    checkpoint: { height: config.checkpointHeight, hash: config.checkpointHash },
+    tip,
+    headers,
+    headersSinceCheckpoint: Math.max(0, headers.length - 1),
+    source,
+    errors,
+  }
+}
+
+export function windowIsVerified(window: ChainWindow): boolean {
+  return window.errors.length === 0 && window.tip.verified && window.headers.every((h) => h.validation.ok)
+}
+
+export async function fetchChainWindow(config: PeerConfig): Promise<ChainWindow> {
+  if (config.source === 'peer') {
+    if (!config.sourceUrl) throw new Error('DS_SOURCE_URL required for peer source')
+    return fetchPeerWindow(config.sourceUrl, config)
+  }
+  return fetchRpcWindow(config)
+}
+
+async function publishHeartbeat(config: PeerConfig, state: PeerState, privateJwk: JsonWebKey): Promise<any> {
+  if (!config.hubUrl) return null
+  const payload = {
+    version: PEER_SPEC,
+    peerId: config.peerId,
+    sentAt: new Date().toISOString(),
+    checkpoint: { height: config.checkpointHeight, hash: config.checkpointHash.toLowerCase() },
+    tip: state.window ? {
+      height: state.window.tip.height,
+      hash: state.window.tip.hash.toLowerCase(),
+      headerHex: state.window.tip.headerHex,
+      time: state.window.tip.time,
+      bits: state.window.tip.bits,
+      nonce: state.window.tip.nonce,
+      path: state.window.tip.path,
+      pokRequired: state.window.tip.pokRequired,
+      verified: windowIsVerified(state.window),
+      reason: state.window.tip.reason,
+      headersVerified: state.window.headers.length,
+      source: state.window.source,
+    } : null,
+    state: state.status,
+    lastError: state.lastError,
+  }
+  const { payloadB64url, signatureB64url } = await signPayload(privateJwk, payload)
+  const endpoint = config.hubUrl.replace(/\/+$/, '') + '/api/dharma-shield/karma/heartbeat'
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ peerId: config.peerId, payload: payloadB64url, signature: signatureB64url }),
+    signal: AbortSignal.timeout(30000),
+  })
+  try {
+    return await res.json()
+  } catch {
+    return { ok: false, status: res.status, error: `hub returned HTTP ${res.status}` }
+  }
+}
+
+export async function createPeer(): Promise<PeerState> {
+  return {
+    peerId: process.env.DS_PEER_ID || 'host',
+    startedAt: new Date().toISOString(),
+    status: 'boot',
+    syncCount: 0,
+  }
+}
+
+export function serializeChainWindowForApi(window: ChainWindow): any {
+  return {
+    checkpoint: window.checkpoint,
+    tip: window.tip,
+    headersSinceCheckpoint: window.headersSinceCheckpoint,
+    source: window.source,
+    verified: windowIsVerified(window),
+    errors: window.errors,
+    headers: window.headers.map((h) => ({
+      height: h.height,
+      hash: h.hash,
+      time: h.time,
+      bits: h.bits,
+      nonce: h.nonce,
+      validation: h.validation,
+      headerHex: h.headerHex,
+      prevHashDisplay: parseHeaderHex(h.headerHex).previousBlockHashDisplay,
+    })),
+  }
+}
+
+export async function syncOnce(config: PeerConfig, state: PeerState): Promise<ChainWindow> {
+  state.status = 'syncing'
+  try {
+    const window = await fetchChainWindow(config)
+    state.status = windowIsVerified(window) ? 'synced' : 'degraded'
+    state.lastSyncAt = new Date().toISOString()
+    state.lastError = window.errors[0]
+    state.window = window
+    state.syncCount += 1
+    return window
+  } catch (err: any) {
+    state.status = 'degraded'
+    state.lastSyncAt = new Date().toISOString()
+    state.lastError = err?.message ?? String(err)
+    state.syncCount += 1
+    throw err
+  }
+}
+
+export async function runPeer(
+  config: PeerConfig,
+  opts?: { onEvent?: (event: string, payload?: unknown) => void; stopOnSignal?: boolean },
+): Promise<() => Promise<void>> {
+  const privateJwk = await loadPrivateKey(config.keysFile, config.peerId)
+  const state: PeerState = await createPeer()
+  state.peerId = config.peerId
+  const port = config.listenPort
+
+  const server = createServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? '/', `http://${config.listenHost}:${config.listenPort}`)
+      if (req.method !== 'GET') {
+        res.writeHead(405, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' }))
+        return
+      }
+      if (url.pathname === '/healthz') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, service: 'dharmashield-peer', peerId: config.peerId, version: PEER_SPEC }))
+        return
+      }
+      if (url.pathname === '/status') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          ok: true,
+          service: 'dharmashield-peer',
+          peerId: config.peerId,
+          status: state.status,
+          startedAt: state.startedAt,
+          lastSyncAt: state.lastSyncAt,
+          lastError: state.lastError,
+          syncCount: state.syncCount,
+          checkpoint: { height: config.checkpointHeight, hash: config.checkpointHash },
+          tip: state.window?.tip ?? null,
+          quorum: state.quorum ?? null,
+          source: config.source,
+        }))
+        return
+      }
+      if (url.pathname === '/chain/tip') {
+        if (state.window) {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(serializeChainWindowForApi(state.window)))
+        } else {
+          res.writeHead(404, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'not-synced' }))
+        }
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: 'not_found' }))
+    })().catch((err) => {
+      try {
+        res.writeHead(500, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: 'internal', message: String(err?.message ?? err) }))
+      } catch {}
+    })
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(config.listenPort, config.listenHost, () => resolve())
+  })
+
+  let stopped = false
+  const heartbeatPromise = (async () => {
+    while (!stopped) {
+      try {
+        await syncOnce(config, state)
+      } catch (err: any) {
+        opts?.onEvent?.('sync-error', { message: err?.message ?? String(err) })
+      }
+      try {
+        const result = await publishHeartbeat(config, state, privateJwk)
+        state.quorum = result?.quorum ?? result
+        opts?.onEvent?.('heartbeat', result)
+      } catch (err: any) {
+        opts?.onEvent?.('heartbeat-error', { message: err?.message ?? String(err) })
+      }
+      if (stopped) break
+      await new Promise((resolve) => setTimeout(resolve, config.pollMs))
+    }
+  })()
+
+  const stop = async () => {
+    stopped = true
+    try { await server.close() } catch {}
+    try { await heartbeatPromise.catch(() => {}) } catch {}
+  }
+
+  if (opts?.stopOnSignal !== false) {
+    const shutdown = () => {
+      opts?.onEvent?.('shutdown')
+      void stop().then(() => process.exit(0))
+    }
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
+  }
+
+  return stop
+}
+
+export const __peerInternals = { rpcCall, fetchRpcWindow, fetchPeerWindow, assembleWindow, windowIsVerified, publishHeartbeat, serializeChainWindowForApi }

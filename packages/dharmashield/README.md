@@ -1,0 +1,61 @@
+# @radhikachain/dharmashield
+
+Public DharmaShield client for RADH mainnet. It is the only validation surface for RADH per the Dharma consensus model: Proof of Karma (PoK) is the consensus rule set, and there is no alternate hash-power validation path. External contributors may verify headers and obtain karma receipts with this package; the authorized validator peer network (host + 5 k3s nodes) is the only one that posts signed attestations to the public quorum hub.
+
+## What it does
+
+- **Deterministic PoK verification** of RADH headers (`src/pok.ts`) with the exact v4.5.1 semantics: `SHA3-256(SHA3-256(header) || commitment16)`, `nonce % 108 == 0` (genesis `1996090516` excepted), `nTime < 1790812800` → legacy path, otherwise `CheckProofOfKarma` via base target, karma multiplier (`10000 + min(max(0,score),10000)/2`, capped at `15000`, halved if score < 0), and comparison `uint256(karmaHash) <= effectiveTarget`.
+- **Public karma/quorum status** — `curl https://radhikachain.xyz/api/dharma-shield/karma` and the CLI equivalent. Reports the modal tip and each authorized peer (`reachable`, `status`, `height`, `hash`), and the `operational` verdict when `reachable >= threshold` (threshold is 5 of 6 authorized peers).
+- **Hashless karma receipt** — `dharmashield verify --header <hex>` returns `{ verification, receipt }`. The receipt is deterministic SHA-256 over the verdict body (`receiptHash`).
+- **Validator peer** — `dharmashield peer` runs a deterministic verifier that fetches the chain from RPC or from another peer, re-verifies the checkpoint/window, and posts a signed `dharmashield-peer/1` heartbeat to the public hub. Failures publish `status: degraded` and are excluded from quorum.
+- **Agent skill** — `dharmashield skill` prints the hosted skill file for agent client installation.
+
+## Quick start
+
+```bash
+# public status (curl)
+curl -sS https://radhikachain.xyz/api/dharma-shield/karma
+
+# npx
+npx -y @radhikachain/dharmashield karma
+npx -y @radhikachain/dharmashield status
+
+# verify a header (local)
+npx -y @radhikachain/dharmashield verify --header <160-hex-chars>
+
+# verify via public API
+npx -y @radhikachain/dharmashield submit --header <160-hex-chars>
+```
+
+## API surface
+
+| Route | Method | Purpose |
+|---|---|---|
+| `/api/dharma-shield/karma` | GET | quorum + tip + peer list (public) |
+| `/api/dharma-shield/karma/verify` | POST | local deterministic PoK verification + receipt |
+| `/api/dharma-shield/karma/heartbeat` | POST | authorized peer signed heartbeat |
+| `/api/dharma-shield/status` | GET | policy posture (existing) |
+
+```bash
+curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
+  -H 'content-type: application/json' \
+  -d '{"headerHex":"<160-hex>","commitment":{"karmaScore":0,"pranaBurned":0,"validatorAgeBlocks":0}}'
+```
+
+## Security & posture
+
+- Heartbeats are authenticated with ECDSA P-256 signatures (`dharmashield-peer/1`). Only the six configured authorized peers (host + node0 + 4 edge nodes) have private keys; public JWKs are committed in the worker source.
+- Key material lives in a local `keys.json` file (`mode 0600`). Never print it; never commit it.
+- `/karma/verify` is stateless and free; `/karma/heartbeat` writes only `GET-able`, `redacted` attestation data into a small KV with `TTL` and a static allowlist.
+- `verify` has no mining, signing, broadcast, or payment capability. It is read-only verification.
+- Pre-activation headers are historical; they are **not** PoK-proven and their verification path is legacy.
+
+## API notes / limitations
+
+- Chain is archived at height `218078` (2026-12-19T... time; no retargeting/progression). Historical chain verification is backwards from the pinned checkpoint (`218078`); post-activation PoK is exercised by tests, not by live headers.
+- v4.5.1 `CheckProofOfKarmaHeader` always passes a zeroed `KarmaCommitment` even for post-activation headers (the karma fields from the block do not feed the consensus check). Explicit commitments are supported for attestation/comparison, but consensus validation uses the zeroed commitment; see README/linked docs.
+- Peer quorum is presented from signed heartbeats aggregated at the hub. Cloudflare KV is eventually consistent, so the dashboard can lag the last second of a peer's update by up to ~60s. Do not claim a quorum counter until it has been observed stable for a few poll cycles.
+
+## Authorship
+
+MIT. Documentation reflects the contract with the v4.5.1 source (`/mnt/radhika-chain/radhika-build-src`) and observed production state at 2026-12-20.

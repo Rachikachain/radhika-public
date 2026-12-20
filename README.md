@@ -21,6 +21,7 @@ This repository contains the open client tooling (**SDK, CLI, MCP server**), ver
 | [`@radhikachain/sdk`](packages/sdk) | npm `0.1.1`; repo `0.2.0` | `parse402`, fail-closed `enforceBudget` / `paidFetch`, `discoverCatalog`, `fetchFreeSample`, BTC WSS helpers, plus `0.2.0` helpers for policy, Dharma Shield, router plan, agent card, and A2A free skills |
 | [`@radhikachain/cli`](packages/cli) | npm `0.1.1`; repo `0.2.0` | `radhika` CLI for catalog, 402 inspection, free feeds, BTC status, health, fail-closed paid calls, policy, Dharma Shield, router, A2A |
 | [`@radhikachain/mcp`](packages/mcp) | npm `0.1.1`; repo `0.2.0` | `radhika-mcp` stdio MCP server (15 tools in `0.2.0`, 6 in `0.1.1`) for MCP clients such as Claude Desktop, Cursor, and OpenCode |
+| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.0` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
 
 `0.2.0` is built and tested on `main`; it is not yet published to npm. The install-once, zero-install quickstart below works on the published `0.1.1` packages. See [docs/cli.md](docs/cli.md) for the command matrix.
 
@@ -88,6 +89,7 @@ Real payments require an explicit budget, a trusted `payTo`, and a signer (or a 
 | Bitcoin mainnet node telemetry | `wss://btc.radhikachain.xyz/ws`, `https://btc.radhikachain.xyz/health`, `/api/telemetry/btc[/preview]` | SDK `getBtcNodeStatus`, CLI `btc-status`, MCP `get_btc_node_status` | [radhikachain-btc-node](skills/radhikachain-btc-node/SKILL.md) |
 | Local 5-rule policy firewall | `GET /api/policy/spec`, `POST /api/policy/evaluate` | SDK/CLI/MCP (v0.2) | [radhikachain-policy](skills/radhikachain-policy/SKILL.md) |
 | DharmaGate + DharmaShield | `GET /api/dharma-shield/status`, `POST /api/dharma-shield/evaluate` | SDK/CLI/MCP (v0.2) | [radhikachain-dharma-shield](skills/radhikachain-dharma-shield/SKILL.md) |
+| Proof of Karma + validator quorum | `GET /api/dharma-shield/karma`, `POST /api/dharma-shield/karma/verify` | `@radhikachain/dharmashield` CLI | [radhikachain-proof-of-karma](packages/dharmashield/skill/SKILL.md) |
 | Jayah economic LLM router | `/api/router/models`, `/status`, `/plan` (free), `/chat` (paid) | SDK/CLI/MCP (v0.2) | [radhikachain-jayah-router](skills/radhikachain-jayah-router/SKILL.md) |
 | A2A Agent Card + JSON-RPC | `/.well-known/agent.json`, `POST /api/a2a` | SDK `getAgentCard`, `invokeA2ASkill`, CLI `a2a` | [radhikachain-a2a](skills/radhikachain-a2a/SKILL.md) |
 | Base DeFi venues and Morpho Blue reads | `/api/defi/*` | HTTP (read-only) | [radhikachain-defi](skills/radhikachain-defi/SKILL.md) |
@@ -118,6 +120,7 @@ Start with the umbrella skill [`skills/radhikachain/SKILL.md`](skills/radhikacha
 | [docs/cli.md](docs/cli.md) | Every `radhika` command, flags, env vars, exit codes, version matrix |
 | [docs/mcp.md](docs/mcp.md) | Local stdio MCP tools and remote authenticated MCP server |
 | [docs/skills.md](docs/skills.md) | Skill layout, installation, when each skill triggers |
+| [docs/proof-of-karma.md](docs/proof-of-karma.md) | RADH Proof-of-Karma rules, deterministic receipts, validator quorum, and honest limits |
 | [docs/security.md](docs/security.md) | Security model, secret hygiene, payment safety, disclosure |
 
 ## Examples

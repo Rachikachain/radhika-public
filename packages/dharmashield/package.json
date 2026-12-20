@@ -1,0 +1,67 @@
+{
+  "name": "@radhikachain/dharmashield",
+  "version": "0.1.0",
+  "description": "DharmaShield \u2014 Proof-of-Karma verification, karma receipts, and authenticated peer attestations for RADH validators",
+  "license": "MIT",
+  "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/dharmashield",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deliciosoradha/radhika-public.git",
+    "directory": "packages/dharmashield"
+  },
+  "bugs": {
+    "url": "https://github.com/deliciosoradha/radhika-public/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "dharmashield": "./dist/cli.js",
+    "dharma-shield": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pok": {
+      "types": "./dist/pok.d.ts",
+      "import": "./dist/pok.js"
+    },
+    "./peer": {
+      "types": "./dist/peer.d.ts",
+      "import": "./dist/peer.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skill",
+    "README.md"
+  ],
+  "dependencies": {
+    "@noble/hashes": "^2.5.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "keywords": [
+    "radhikachain",
+    "radh",
+    "dharma",
+    "karma",
+    "proof-of-karma",
+    "validator",
+    "quorum",
+    "blockchain"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

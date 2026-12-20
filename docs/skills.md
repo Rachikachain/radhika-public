@@ -67,6 +67,7 @@ The `name` must match the directory name.
 | [`radhikachain-tattvaswarm`](../skills/radhikachain-tattvaswarm/SKILL.md) | Open repos / operator | Tattva-Swarm CLI + MCP tools (`status`, `doctor`, `route`, `brake`, `ashta_evaluate`, ...) |
 | [`radhikachain-ataraxia`](../skills/radhikachain-ataraxia/SKILL.md) | **Internal only** | Tor/evidence/HTLC fail-closed MCP; requires operator access |
 | [`radhikachain-com`](../skills/radhikachain-com/SKILL.md) | **Internal only** | Catalogo Orquestado de Mantras; local IPC/stdio MCP, per-tool approvals |
+| [`radhikachain-proof-of-karma`](../packages/dharmashield/skill/SKILL.md) | Yes (free) | RADH PoK header verification, receipts, quorum status, authorized peer runtime — ships inside `@radhikachain/dharmashield` |
 
 ## Authoring rules used here
 
