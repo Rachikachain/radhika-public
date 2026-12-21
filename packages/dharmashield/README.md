@@ -13,7 +13,9 @@ Public DharmaShield client for RADH mainnet. It is the only validation surface f
 ## Quick start
 
 ```bash
-# public status (curl)
+# public status (curl) - primary in-cluster hub
+curl -sS https://btc.radhikachain.xyz/karma
+# fallback hub (Cloudflare Worker)
 curl -sS https://radhikachain.xyz/api/dharma-shield/karma
 
 # npx
@@ -31,13 +33,14 @@ npx -y @radhikachain/dharmashield submit --header <160-hex-chars>
 
 | Route | Method | Purpose |
 |---|---|---|
-| `/api/dharma-shield/karma` | GET | quorum + tip + peer list (public) |
-| `/api/dharma-shield/karma/verify` | POST | local deterministic PoK verification + receipt |
-| `/api/dharma-shield/karma/heartbeat` | POST | authorized peer signed heartbeat |
+| `https://btc.radhikachain.xyz/karma` | GET | primary hub: quorum + tip + peer list (public) |
+| `https://btc.radhikachain.xyz/karma/verify` | POST | local deterministic PoK verification + receipt |
+| `https://btc.radhikachain.xyz/karma/heartbeat` | POST | authorized peer signed heartbeat |
+| `https://radhikachain.xyz/api/dharma-shield/karma*` | GET/POST | Cloudflare Worker fallback hub |
 | `/api/dharma-shield/status` | GET | policy posture (existing) |
 
 ```bash
-curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
+curl -sS -X POST https://btc.radhikachain.xyz/karma/verify \
   -H 'content-type: application/json' \
   -d '{"headerHex":"<160-hex>","commitment":{"karmaScore":0,"pranaBurned":0,"validatorAgeBlocks":0}}'
 ```
@@ -99,7 +102,8 @@ Verified on 2026-12-20 against `https://radhikachain.xyz`:
 
 | Check | Result |
 |---|---|
-| Black-box benchmark | **100/100, grade A** (`hardened: true`, `failClosed: true`, 16/16 checks) |
+| Black-box benchmark, primary hub (`btc.radhikachain.xyz/karma`) | **100/100, grade A** (`hardened: true`, `failClosed: true`, 16/16 checks) |
+| Black-box benchmark, Worker fallback | 98/100, grade A (`hardened: true`, 15 pass + 1 warn: no fresh peers in the fallback) |
 | Hardened test suite | 26 tests (13 PoK, 4 peer, 9 adversarial/differential) |
 | semgrep (`--config auto`) on `src/` | 0 findings |
 | `npm audit --workspace @radhikachain/dharmashield` | 0 vulnerabilities |

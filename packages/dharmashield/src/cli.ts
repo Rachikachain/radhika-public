@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   KARMA_ENDPOINT_PATH,
   KARMA_VERIFY_PATH,
+  KARMA_PUBLIC_BASE,
   PEER_SPEC,
   BASE_PUBLIC_URL,
   RADH_CHECKPOINT,
@@ -97,8 +98,14 @@ function readSkill(): string {
   return 'skill file missing from package installation'
 }
 
+function karmaEndpoint(baseUrl: string, suffix = ''): string {
+  const base = baseUrl.replace(/\/+$/, '')
+  const root = base.endsWith('/karma') ? base : `${base}${KARMA_ENDPOINT_PATH}`
+  return `${root}${suffix}`
+}
+
 async function getKarma(baseUrl: string): Promise<{ status: number; json: unknown }> {
-  const res = await fetch(`${baseUrl}${KARMA_ENDPOINT_PATH}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
+  const res = await fetch(karmaEndpoint(baseUrl), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
   const text = await res.text()
   let json: unknown
   try { json = JSON.parse(text) } catch { json = { ok: false, error: `non-JSON response (HTTP ${res.status})` } }
@@ -106,7 +113,7 @@ async function getKarma(baseUrl: string): Promise<{ status: number; json: unknow
 }
 
 async function postVerify(baseUrl: string, requestBody: unknown): Promise<{ status: number; json: unknown }> {
-  const res = await fetch(`${baseUrl}${KARMA_VERIFY_PATH}`, {
+  const res = await fetch(karmaEndpoint(baseUrl, '/verify'), {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify(requestBody),
@@ -215,7 +222,7 @@ async function run(): Promise<void> {
   }
 
   if (command === 'status' || command === 'karma') {
-    const result = await getKarma(flagBase(flags))
+    const result = await getKarma(flagBase(flags, KARMA_PUBLIC_BASE))
     const out = flagBool(flags, 'json') ? { status: result.status, response: result.json } : result.json
     process.stdout.write(JSON.stringify(out, null, 2) + '\n')
     return
@@ -235,7 +242,7 @@ async function run(): Promise<void> {
   if (command === 'submit') {
     const header = flagStr(flags, 'header')
     if (!header) throw new Error('--header is required')
-    const result = await postVerify(flagBase(flags), { headerHex: header, commitment: commitmentFromFlags(flags) })
+    const result = await postVerify(flagBase(flags, KARMA_PUBLIC_BASE), { headerHex: header, commitment: commitmentFromFlags(flags) })
     const out = flagBool(flags, 'json') ? { status: result.status, response: result.json } : result.json
     process.stdout.write(JSON.stringify(out, null, 2) + '\n')
     return
@@ -247,6 +254,7 @@ async function run(): Promise<void> {
 
 run().catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err)
-  process.stderr.write(`error: ${message}\n`)
+  const cause = err instanceof Error && err.cause ? ` (${String((err.cause as Error)?.message ?? err.cause)})` : ''
+  process.stderr.write(`error: ${message}${cause}\n`)
   process.exit(2)
 })

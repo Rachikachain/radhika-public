@@ -48,5 +48,7 @@ export type PeerId = (typeof PEER_EXPECTED_IDS)[number]
 export const PUBLIC_DASHBOARD_URL = 'https://radhikachain.xyz'
 export const BASE_PUBLIC_URL = 'https://radhikachain.xyz'
 export const KARMA_ENDPOINT_PATH = '/api/dharma-shield/karma'
+/** Primary public hub (in-cluster Postgres hub via the BTC gateway). */
+export const KARMA_PUBLIC_BASE = 'https://btc.radhikachain.xyz/karma'
 export const KARMA_HEARTBEAT_PATH = '/api/dharma-shield/karma/heartbeat'
 export const KARMA_VERIFY_PATH = '/api/dharma-shield/karma/verify'

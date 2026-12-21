@@ -10,13 +10,14 @@ Evidence-only skill. It does not mine, spend, broadcast, or sign anything on you
 - **Network:** RADH mainnet (magic `fcbdb4d9`, port `8108`, bech32 `radh`)
 - **Activation:** PoK activation time `1790812800` (2026-10-01T00:00:00Z)
 - **PoK rules:** `CheckProofOfKarma` via SHA3-256(SHA3-256(header) || commitment16). Nonce must be a multiple of 108 (genesis `1996090516` excepted).
-- **Public API (curl):** <https://radhikachain.xyz/api/dharma-shield/karma>
+- **Public API (curl, primary hub):** <https://btc.radhikachain.xyz/karma>
+- **Fallback (Cloudflare Worker):** <https://radhikachain.xyz/api/dharma-shield/karma>
 - **CLI (npx):** <https://www.npmjs.com/package/@radhikachain/dharmashield>
 
 ## Curl — public status
 
 ```bash
-curl -sS https://radhikachain.xyz/api/dharma-shield/karma
+curl -sS https://btc.radhikachain.xyz/karma
 ```
 
 Returns the quorum summary (`expected`/`reachable`/`threshold`), the modal tip (`height`, `hash`), and each configured peer (`id`, `reachable`, `status`, `height`, `hash`). Listen for `operational: true` / `reachable >= threshold` before claiming a valid quorum.
@@ -24,7 +25,7 @@ Returns the quorum summary (`expected`/`reachable`/`threshold`), the modal tip (
 ## Curl — verify a header
 
 ```bash
-curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
+curl -sS -X POST https://btc.radhikachain.xyz/karma/verify \
   -H 'content-type: application/json' \
   -d '{"headerHex":"<160-hex-chars>","commitment":{"karmaScore":0,"pranaBurned":0,"validatorAgeBlocks":0}}'
 ```
@@ -54,10 +55,10 @@ npx -y @radhikachain/dharmashield keygen --key-file /path/to/keys.json --peer-id
 # run an authorized validator peer
 DS_PEER_ID=host DS_KEYS_FILE=/path/to/keys.json \
   npx -y @radhikachain/dharmashield peer \
-  --source rpc --rpc-url http://127.0.0.1:8332 --poll-ms 15000
+  --source gateway --source-url wss://btc.radhikachain.xyz/radh/ws --poll-ms 15000
 ```
 
-Peers that cannot verify their checkpoint (or whose source is unhealthy) report `degraded` and are excluded from quorum. Failures are surfaced in status, never hidden.
+Peers that cannot verify their checkpoint (or whose source is unhealthy) report `degraded` and are excluded from quorum. Failures are surfaced in status, never hidden. Heartbeats carry the per-peer ECDSA identity signature and, when configured, an additional DharmaGate HMAC (`DS_GATE_HMAC_KEY` on peers, `DHARMA_GATE_HMAC_KEY` on the hub).
 
 ## Honesty rules
 

@@ -42,13 +42,14 @@ Source of truth: `src/consensus/karma.cpp`, `src/consensus/karma_engine.cpp`,
 
 | Route | Method | Purpose |
 |---|---|---|
-| `/api/dharma-shield/karma` | GET | Quorum summary, modal tip, per-peer freshness |
-| `/api/dharma-shield/karma/verify` | POST | Deterministic header verification + receipt |
-| `/api/dharma-shield/karma/heartbeat` | POST | Signed attestations from authorized peers |
+| `https://btc.radhikachain.xyz/karma` | GET | Primary hub: quorum summary, modal tip, per-peer freshness |
+| `https://btc.radhikachain.xyz/karma/verify` | POST | Deterministic header verification + receipt |
+| `https://btc.radhikachain.xyz/karma/heartbeat` | POST | Signed attestations from authorized peers |
+| `https://radhikachain.xyz/api/dharma-shield/karma*` | GET/POST | Cloudflare Worker fallback hub |
 
 ```bash
-curl -sS https://radhikachain.xyz/api/dharma-shield/karma
-curl -sS -X POST https://radhikachain.xyz/api/dharma-shield/karma/verify \
+curl -sS https://btc.radhikachain.xyz/karma
+curl -sS -X POST https://btc.radhikachain.xyz/karma/verify \
   -H 'content-type: application/json' \
   -d '{"headerHex":"<160 hex chars>"}'
 ```
@@ -100,8 +101,10 @@ cycles.
   verifier vs package differential, receipt determinism/sensitivity, malformed
   inputs, forged heartbeats, and method guards. It never sends a valid signed
   heartbeat.
-- Latest verified run (2026-12-20, `https://radhikachain.xyz`): **100/100, grade
-  A**, `hardened: true`, `failClosed: true`, 16/16 checks.
+- Latest verified run (2026-12-21): primary hub
+  `https://btc.radhikachain.xyz/karma` → **100/100, grade A**, `hardened: true`,
+  `failClosed: true`, 16/16 checks; Worker fallback → 98/100 (one warn: no fresh
+  peers while the hub is healthy).
 
 ## DharmaGate HMAC binding
 

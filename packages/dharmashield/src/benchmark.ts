@@ -101,12 +101,18 @@ interface ProbeContext {
   baseUrl: string
   timeoutMs: number
   fetchImpl: typeof fetch
+  /** Root of the karma API (supports both the Worker path and a /karma hub mount). */
+  statusRoot: string
   request(path: string, init?: RequestInit): Promise<{ status: number; text: string; headers: Headers }>
 }
 
+const KARMA_API_PREFIX = '/api/dharma-shield/karma'
+
 function makeRequest(ctx: Omit<ProbeContext, 'request'>) {
   return async (path: string, init?: RequestInit) => {
-    const url = `${ctx.baseUrl}${path}`
+    const url = path.startsWith(KARMA_API_PREFIX)
+      ? `${ctx.statusRoot}${path.slice(KARMA_API_PREFIX.length)}`
+      : `${ctx.baseUrl}${path}`
     const res = await ctx.fetchImpl(url, {
       ...init,
       signal: AbortSignal.timeout(ctx.timeoutMs),
@@ -372,7 +378,8 @@ export async function runSecurityBenchmark(options: BenchmarkOptions = {}): Prom
   const timeoutMs = options.timeoutMs ?? 20_000
   const fetchImpl = options.fetchImpl ?? fetch
   const started = Date.now()
-  const ctxBase: Omit<ProbeContext, 'request'> = { baseUrl, timeoutMs, fetchImpl }
+  const statusRoot = baseUrl.endsWith('/karma') ? baseUrl : `${baseUrl}${KARMA_API_PREFIX}`
+  const ctxBase: Omit<ProbeContext, 'request'> = { baseUrl, timeoutMs, fetchImpl, statusRoot }
   const ctx: ProbeContext = { ...ctxBase, request: makeRequest(ctxBase) }
 
   const checks: BenchmarkCheck[] = []
