@@ -18,7 +18,7 @@ import {
   publicCerts,
 } from './peer.js'
 
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 
 type Flags = Record<string, string | boolean>
 

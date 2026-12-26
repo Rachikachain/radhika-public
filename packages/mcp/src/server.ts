@@ -71,7 +71,7 @@ export function createRadhikaMcpServer(): McpServer {
     {
       target: z.string().describe('Full HTTPS URL or path such as /recursos/signals or /api/telemetry/xdp'),
       method: z.enum(['GET', 'POST']).optional().default('GET'),
-      body: z.record(z.unknown()).optional().describe('Optional JSON body for POST endpoints'),
+      body: z.record(z.string(), z.unknown()).optional().describe('Optional JSON body for POST endpoints'),
     },
     async ({ target, method, body }) => {
       try {
@@ -137,7 +137,7 @@ export function createRadhikaMcpServer(): McpServer {
       maxSpendUsd: z.union([z.number(), z.string()]).optional().describe('Explicit spend cap in USD; defaults to RADHIKA_MAX_SPEND_USD or 0 (fail-closed)'),
       preferredRail: z.enum(['auto', 'tempo', 'x402', 'evm']).optional().default('auto'),
       method: z.enum(['GET', 'POST']).optional().default('GET'),
-      body: z.record(z.unknown()).optional(),
+      body: z.record(z.string(), z.unknown()).optional(),
       dryRun: z.boolean().optional().default(false),
     },
     async ({ target, maxSpendUsd, preferredRail, method, body, dryRun }) => {
@@ -193,7 +193,7 @@ export function createRadhikaMcpServer(): McpServer {
       allowSend: z.boolean().optional(),
       humanConfirmed: z.boolean().optional(),
       mainnetEnvFlag: z.string().optional(),
-      policy: z.record(z.unknown()).optional().describe('Optional policy JSON to audit'),
+      policy: z.record(z.string(), z.unknown()).optional().describe('Optional policy JSON to audit'),
       requiredPolicyId: z.string().optional(),
     },
     async ({ accountName, ...rest }) => {
@@ -224,7 +224,7 @@ export function createRadhikaMcpServer(): McpServer {
     'Evaluate a sandbox command, URL, secret-exfil or XDP signal input against DharmaGate + DharmaShield (free; returns deterministic verdict and SHA-256 commitment)',
     {
       input: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .describe(
           'Evaluation body: action (read|execute|network|secret), domain (general|radhika|jyotish|axiom|shiva|dfir), method, path, command, targetUrl, networkPolicy, humanApproved, secretDetected, rawPayloadExposed, signals',
         ),
@@ -302,7 +302,7 @@ export function createRadhikaMcpServer(): McpServer {
     'Invoke an A2A JSON-RPC skill on radhikachain.xyz/api/a2a. Free skills return immediately; paid skills return an error (HTTP 402) and require the SDK/CLI paid flow',
     {
       skill: z.string().describe('Skill id, e.g. arc.snapshot, or a paid mpp.* skill (paid skills return HTTP 402)'),
-      input: z.record(z.unknown()).optional().describe('Skill input object'),
+      input: z.record(z.string(), z.unknown()).optional().describe('Skill input object'),
     },
     async ({ skill, input = {} }) => {
       try {

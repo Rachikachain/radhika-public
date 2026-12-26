@@ -2,6 +2,8 @@
 
 Public DharmaShield client for RADH mainnet. It is the only validation surface for RADH per the Dharma consensus model: Proof of Karma (PoK) is the consensus rule set, and there is no alternate hash-power validation path. External contributors may verify headers and obtain karma receipts with this package; the authorized validator peer network (host + 5 k3s nodes) is the only one that posts signed attestations to the public quorum hub.
 
+- **Published:** `0.1.1` on npm (verified 2026-12-26). The `0.1.1` tarball's `dharmashield version` banner still prints `0.1.0`; the source constant is corrected in this repository for the next release.
+
 ## What it does
 
 - **Deterministic PoK verification** of RADH headers (`src/pok.ts`) with the exact v4.5.1 semantics: `SHA3-256(SHA3-256(header) || commitment16)`, `nonce % 108 == 0` (genesis `1996090516` excepted), `nTime < 1790812800` → legacy path, otherwise `CheckProofOfKarma` via base target, karma multiplier (`10000 + min(max(0,score),10000)/2`, capped at `15000`, halved if score < 0), and comparison `uint256(karmaHash) <= effectiveTarget`.

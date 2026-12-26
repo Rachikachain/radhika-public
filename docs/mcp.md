@@ -4,7 +4,7 @@ There are **two distinct MCP surfaces**:
 
 | Surface | Transport | Auth | Tool set |
 |---|---|---|---|
-| `@radhikachain/mcp` (`radhika-mcp`) | Local **stdio** | none (runs on your machine) | 6 tools in npm `0.1.1`, 15 in repo `0.2.0` |
+| `@radhikachain/mcp` (`radhika-mcp`) | Local **stdio** | none (runs on your machine) | 15 tools in published npm `0.2.0` (and repo `0.2.0`); legacy `0.1.1` had 6 |
 | `https://radhikachain.xyz/mcp` | **Streamable HTTP** (operator-managed `radhika-mcp-server`) | **Bearer token** issued by the operator | Spanish-named catalogue tools, e.g. `listar_recursos`, `listar_categorias`, `buscar_recursos`, `ver_esquema`, `obtener_muestra`, `comprar_recurso`, `saldo_agente` |
 
 The remote server is documented in the public repo [`Rachikachain/radhika-mcp-server`](https://github.com/Rachikachain/radhika-mcp-server). Tool availability is operator-controlled; the remote server's paid tools require the operator's payment configuration.
@@ -13,7 +13,7 @@ The remote server is documented in the public repo [`Rachikachain/radhika-mcp-se
 
 ### Client configuration (Claude Desktop, Cursor, OpenCode, ...)
 
-Published npm `0.1.1`:
+Published npm `0.2.0` (15 tools; verified 2026-12-26):
 
 ```json
 {
@@ -54,7 +54,9 @@ Tool errors are returned as MCP error results with JSON `{"ok":false,"error":"<C
 
 ### Tools
 
-| Tool | Version | Arguments | Description |
+All 15 tools below ship in published `0.2.0`. The "Since" column records when each tool was introduced (`0.1.1` for the six base tools, `0.2.0` for the nine free-feature tools).
+
+| Tool | Since | Arguments | Description |
 |---|---|---|---|
 | `list_resources` | 0.1.1 | `origin?` (`all`\|`apex`\|`pay`), `freeOnly?` | Free + paid resource catalogue |
 | `inspect_402` | 0.1.1 | `target`, `method?`, `body?` | Decode a 402 challenge without spending |

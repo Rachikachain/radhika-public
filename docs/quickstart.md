@@ -2,14 +2,14 @@
 
 Get from zero to verified data in under a minute. Nothing here requires an API key, a wallet, or a payment.
 
-> All examples were verified live against production on **2026-12-20**. Free endpoints may evolve; paid routes always return HTTP 402 until you explicitly opt in with a budget.
+> All examples were verified live against production on **2026-12-20**; published npm `0.2.0` packages were installed and smoke-tested on **2026-12-26**. Free endpoints may evolve; paid routes always return HTTP 402 until you explicitly opt in with a budget.
 
 ## Requirements
 
 - **Node.js >= 22** (the SDK, CLI, and MCP server use the built-in `fetch` and `WebSocket`).
 - Optional: an MCP-capable client (Claude Desktop, Cursor, OpenCode, etc.) for the MCP section.
 
-## 1. Try the published packages (npm `0.1.1`)
+## 1. Try the published packages (npm `0.2.0`)
 
 ```bash
 # Full cross-surface health report (apex, pay proxy, BTC HTTP, BTC WSS)
@@ -28,18 +28,18 @@ npx -y @radhikachain/cli parse-402 /recursos/signals
 npx -y @radhikachain/cli btc-status
 ```
 
-The published `0.1.1` packages ship 6 CLI subcommands and 6 MCP tools. Version `0.2.0` in this repository adds free feature helpers (see next step).
+The published `0.2.0` packages include all command groups and 15 MCP tools. (`0.1.1` was the earlier subset with 6 CLI subcommands and 6 MCP tools.)
 
-## 2. Use the repository build (v0.2.0)
+## 2. Build from source (optional; same v0.2.0)
 
 ```bash
-git clone https://github.com/deliciosoradha/radhika-public.git
+git clone https://github.com/Rachikachain/radhika-public.git
 cd radhika-public
 npm install
 npm run build
 ```
 
-Then run the new free feature commands:
+Then run the free feature commands:
 
 ```bash
 node packages/cli/dist/cli.js policy-spec
@@ -103,7 +103,7 @@ Runnable scripts live in [`examples/`](../examples).
 }
 ```
 
-From this repository, replace the command with `node` and args `["packages/mcp/dist/server.js"]` to get the v0.2.0 tool set (15 tools).
+The published `npx -y @radhikachain/mcp` package exposes all 15 tools above. To run from a local checkout instead, use the repository build (`0.2.0`) with `node` and args `["packages/mcp/dist/server.js"]`.
 
 The remote MCP endpoint `https://radhikachain.xyz/mcp` is a different, operator-managed server with bearer authentication. See [mcp.md](mcp.md).
 

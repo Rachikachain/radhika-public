@@ -50,7 +50,7 @@ Free:
 | Skill | Purpose |
 |---|---|
 | `policy.evaluate` | 5-rule local policy evaluation (same body as `/api/policy/evaluate`) |
-| `arc.snapshot` | Live Arc snapshot — currently reports `{ok:false, error:"intent_verifier_not_configured", chainId:5042}` because production contracts are not configured |
+| `arc.snapshot` | Live Arc mainnet snapshot — verified 2026-12-26: task completed, artifact `ok:true`, `chainId:5042`, `immutablesVerified:true`, configured intent contract, and `settlementSafe.configured:false` |
 | `intent.compose` | Canonical EIP-191 `radhika-agent/policy-check:v1` intent composer |
 | `htlc.derive_verify` | SHA-256 HTLC preimage/hashlock verifier |
 | `jayah.router_plan` | Zero-spend router planning |
@@ -83,6 +83,6 @@ MCP stdio: `get_agent_card {}`, `invoke_a2a_skill { skill, input? }`.
 
 ## Rules
 
-- Report task `status.state: "failed"` and `ok:false` artifacts honestly (e.g. `arc.snapshot` unconfigured contracts). Do not mask them as success.
+- Report task `status.state` and artifact `ok` honestly, including explicit unconfigured/error fields (for example `settlementSafe.configured:false`). Do not mask failures as success or invent success where `ok:false`.
 - Check the artifact `data` for skill-level `ok`/`decision` fields; JSON-RPC transport success does not mean the skill succeeded.
 - Free skill invocation requires no auth. Do not send bearer tokens or credentials in A2A `input`.

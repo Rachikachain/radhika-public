@@ -2,8 +2,8 @@
 
 Zero-secret TypeScript SDK for RadhikaChain's free features, dual-rail payment challenges, fail-closed budgets, and BTC telemetry. ESM only; requires Node.js >= 22 (uses built-in `fetch`, `WebSocket`).
 
-- npm published version: `0.1.1`
-- repository version (`main`): `0.2.0` — includes the free feature helpers documented below; not yet published
+- npm published version: `0.2.0` (verified 2026-12-26)
+- repository version (`main`): `0.2.0` — same release; includes the free feature helpers documented below
 
 ```bash
 # published
@@ -103,15 +103,16 @@ const res = await invokeA2ASkill('policy.evaluate', {
 // res.result.artifacts[0].parts[0].data.decision.allowed === true
 
 const snap = await invokeA2ASkill('arc.snapshot')
-// Current production: res.result.status.state === 'failed',
-// artifact.data === { ok: false, error: 'intent_verifier_not_configured', chainId: 5042 }
+// Production (verified 2026-12-26): res.result.status.state === 'completed',
+// res.result.artifacts[0].parts[0].data.ok === true, chainId 5042,
+// immutablesVerified: true, and settlementSafe.configured === false
 ```
 
 Paid `mpp.*` skills answer HTTP 402 and raise `TransportError` with `status: 402`; use `paidFetch`/`inspect402` for the payment flow.
 
 Types: `AgentCard`, `AgentCardSkill`, `A2ATaskArtifactPart`, `A2ATaskArtifact`, `A2ATaskResult`, `A2ASkillResponse`.
 
-## Existing helpers (v0.1.1)
+## Payment, discovery, and telemetry helpers (included since `0.1.1`)
 
 ### 402 parsing
 

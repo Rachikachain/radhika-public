@@ -12,22 +12,22 @@ This repository contains the open client tooling (**SDK, CLI, MCP server**), ver
 - **OpenAPI 3.1 (machine routes):** <https://radhikachain.xyz/openapi.json>
 - **Agent runbook:** <https://radhikachain.xyz/llms.txt>
 
-> **Verified status:** endpoint behaviour and examples in these docs were verified live on **2026-12-20** against production. Nothing in this repository pays automatically, holds private keys, or requires secrets to run the free and discovery paths.
+> **Verified status:** endpoint behaviour and examples in these docs were verified live on **2026-12-20** (Arc Mainnet on-chain/A2A state re-verified **2026-12-26**). Published npm versions were verified against `registry.npmjs.org` and installed smoke tests on **2026-12-26**. Nothing in this repository pays automatically, holds private keys, or requires secrets to run the free and discovery paths.
 
 ## Packages
 
 | Package | Published | What it provides |
 |---|---|---|
-| [`@radhikachain/sdk`](packages/sdk) | npm `0.1.1`; repo `0.2.0` | `parse402`, fail-closed `enforceBudget` / `paidFetch`, `discoverCatalog`, `fetchFreeSample`, BTC WSS helpers, plus `0.2.0` helpers for policy, Dharma Shield, router plan, agent card, and A2A free skills |
-| [`@radhikachain/cli`](packages/cli) | npm `0.1.1`; repo `0.2.0` | `radhika` CLI for catalog, 402 inspection, free feeds, BTC status, health, fail-closed paid calls, policy, Dharma Shield, router, A2A |
-| [`@radhikachain/mcp`](packages/mcp) | npm `0.1.1`; repo `0.2.0` | `radhika-mcp` stdio MCP server (15 tools in `0.2.0`, 6 in `0.1.1`) for MCP clients such as Claude Desktop, Cursor, and OpenCode |
-| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.0`; repo `0.1.1` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
+| [`@radhikachain/sdk`](packages/sdk) | npm `0.2.0` | `parse402`, fail-closed `enforceBudget` / `paidFetch`, `discoverCatalog`, `fetchFreeSample`, BTC WSS helpers, plus free helpers for policy, Dharma Shield, router plan, agent card, and A2A free skills |
+| [`@radhikachain/cli`](packages/cli) | npm `0.2.0` | `radhika` CLI for catalog, 402 inspection, free feeds, BTC status, health, fail-closed paid calls, policy, Dharma Shield, router, A2A |
+| [`@radhikachain/mcp`](packages/mcp) | npm `0.2.0` | `radhika-mcp` stdio MCP server (15 tools) for MCP clients such as Claude Desktop, Cursor, and OpenCode |
+| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.1` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
 
-`0.2.0` is built and tested on `main`; it is not yet published to npm. The install-once, zero-install quickstart below works on the published `0.1.1` packages. See [docs/cli.md](docs/cli.md) for the command matrix.
+All four packages are published on npm. The zero-install quickstart below runs directly against the published `0.2.0` packages. Note: the `@radhikachain/dharmashield@0.1.1` tarball's `dharmashield version` banner still prints `0.1.0`; the source constant is corrected in this repository for the next release. See [docs/cli.md](docs/cli.md) for the command matrix.
 
 ## Quickstart
 
-### Zero-install (published npm `0.1.1`)
+### Zero-install (published npm `0.2.0`)
 
 ```bash
 npx -y @radhikachain/cli health
@@ -37,7 +37,7 @@ npx -y @radhikachain/cli inspect /recursos/signals
 npx -y @radhikachain/cli btc-status
 ```
 
-### From this repository (includes v0.2.0 tools)
+### Build from this repository (v0.2.0 source)
 
 ```bash
 npm install
@@ -97,14 +97,16 @@ Real payments require an explicit budget, a trusted `payTo`, and a signer (or a 
 | Sovereign migration spec and UTXO provenance | `/api/sovereign/migration`, `/api/sovereign/provenance` | HTTP | [radhikachain-sovereign](skills/radhikachain-sovereign/SKILL.md) |
 | Jayah open-core runtime (deterministic brake) | Local Python/Rust tooling; not a public HTTP route | `pip install git+https://github.com/Rachikachain/jayah-public.git` | [radhikachain-jayah](skills/radhikachain-jayah/SKILL.md) |
 | Tattva-Swarm deterministic swarm runtime | Local/open reference repo; internal operator deployment | `tattvaswarm_*` MCP (operator-provisioned) | [radhikachain-tattvaswarm](skills/radhikachain-tattvaswarm/SKILL.md) |
+| Radhika Live Arena | **Internal only** runtime; public beta landing/HUD at `arena.radhikachain.xyz` (no stable public API) | Operator flow with local TattvaSwarm/Jayah guardrails | [radhikachain-live-arena](skills/radhikachain-live-arena/SKILL.md) |
 | Ataraxia (Tor / evidence / HTLC MCP) | **Internal only** — no public endpoint | Operator-provisioned `ataraxia_*` MCP | [radhikachain-ataraxia](skills/radhikachain-ataraxia/SKILL.md) |
+| Ataraxia Lab (Rust workspace + MCP suite) | **Internal only** — no public endpoint | Private Rust workspace + local stdio MCP suite; Jayah/TattvaSwarm coordination | [radhikachain-ataraxia-lab](skills/radhikachain-ataraxia-lab/SKILL.md) |
 | COM (Catalogo Orquestado de Mantras) | **Internal only** — no public endpoint | Local `com` MCP/IPC on authorized lab hosts | [radhikachain-com](skills/radhikachain-com/SKILL.md) |
 
 Public HTTP routes are documented with exact request/response shapes in [docs/features.md](docs/features.md). Internal services are described by contract only; no internal addresses, credentials, or wallet data are published here.
 
 ## Agent skills
 
-[`skills/`](skills) contains 16 `SKILL.md` skills in the open Agent Skills format (YAML frontmatter `name`/`description` plus instructions). Copy or symlink a skill directory into your agent's skills path (for example `~/.agents/skills/` or a project `.agents/skills/`) and it will activate on matching tasks.
+[`skills/`](skills) contains 18 `SKILL.md` skills in the open Agent Skills format (YAML frontmatter `name`/`description` plus instructions). Copy or symlink a skill directory into your agent's skills path (for example `~/.agents/skills/` or a project `.agents/skills/`) and it will activate on matching tasks.
 
 Start with the umbrella skill [`skills/radhikachain/SKILL.md`](skills/radhikachain/SKILL.md). Details: [docs/skills.md](docs/skills.md).
 

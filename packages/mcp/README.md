@@ -2,12 +2,12 @@
 
 Local stdio MCP server (`radhika-mcp`) for RadhikaChain discovery, dual-rail 402 inspection, free telemetry previews, BTC WSS node status, fail-closed budget-enforced calls, and free control-plane features.
 
-- **Published:** `0.1.1` (6 tools) on npm
-- **Repository:** `0.2.0` (15 tools; not yet published)
+- **Published:** `0.2.0` (15 tools) on npm (verified 2026-12-26)
+- **Repository:** `0.2.0` — same release (15 tools)
 
 ## Client configuration (Claude Desktop, Cursor, OpenCode)
 
-Published npm `0.1.1`:
+Published npm `0.2.0` (15 tools):
 
 ```json
 {
@@ -35,7 +35,7 @@ Repository build `0.2.0`:
 
 ## Tools
 
-Discovery / payments / telemetry (also in `0.1.1`):
+Discovery / payments / telemetry (introduced in `0.1.1`; included in `0.2.0`):
 
 - `list_resources` — list free and paid resources across `radhikachain.xyz` and `pay.radhikachain.xyz`
 - `inspect_402` — decode live HTTP 402 offers (`x402 v2` + `Tempo MPP`) without spending
@@ -53,4 +53,4 @@ Free control-plane features (`0.2.0`):
 
 Environment: `RADHIKA_MAX_SPEND_USD` (default `0`), `RADHIKA_TEMPO_BIN` (optional Tempo CLI for real MPP payments).
 
-The remote MCP endpoint `https://radhikachain.xyz/mcp` is a separate operator-managed Streamable HTTP server requiring a bearer token. See [`docs/mcp.md`](https://github.com/deliciosoradha/radhika-public/blob/main/docs/mcp.md).
+The remote MCP endpoint `https://radhikachain.xyz/mcp` is a separate operator-managed Streamable HTTP server requiring a bearer token. See [`docs/mcp.md`](https://github.com/Rachikachain/radhika-public/blob/main/docs/mcp.md).

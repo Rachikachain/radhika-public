@@ -13,8 +13,8 @@ RadhikaChain exposes a public, non-custodial API surface plus open client toolin
 2. **Recipient allowlist is mandatory.** The SDK defaults to the pinned canonical recipient `0xE98Ce1C4d35C801550F36EeDAcd87217A9aa583E`. Do not bypass `allowedPayTos`.
 3. **Never handle secrets.** Do not request, echo, store, or commit private keys, wallet files, bearer tokens, or RPC credentials. MCP local stdio needs no token; the remote `/mcp` uses an operator-issued token the user manages.
 4. **Only DharmaShield validates RADH blocks.** Never attempt to validate, mine, or restart RADH nodes. The public RADH node state is seed-stage at height 218,078; re-enablement is an operator decision.
-5. **Respect honest failure states.** Production Arc Mainnet contracts are currently unconfigured (`/api/onchain/snapshot` returns `intent.configured:false`; A2A `arc.snapshot` returns `error:"intent_verifier_not_configured"`). Router `chat` upstream is not configured (`allowPaid:false`). Report these accurately instead of fabricating data.
-6. **Public vs internal.** Public HTTPS/WSS origins: `radhikachain.xyz`, `pay.radhikachain.xyz`, `btc.radhikachain.xyz`. Jayah open-core, Tattva-Swarm, Ataraxia, and COM are local/operator-provisioned only — no public endpoint.
+5. **Respect honest states.** Arc Mainnet `RadhikaAgentIntent` is configured and A2A `arc.snapshot` works (verified 2026-12-26), but `ShivaWonderSettlement`/Safe remain unconfigured in the production Worker (`/api/onchain/snapshot` returns `settlement.configured:false`). Router `chat` upstream is not configured (`allowPaid:false`). Report these accurately instead of fabricating data.
+6. **Public vs internal.** Public HTTPS/WSS origins: `radhikachain.xyz`, `pay.radhikachain.xyz`, `btc.radhikachain.xyz`; `arena.radhikachain.xyz` serves only a public beta landing/HUD (no stable public API). Jayah open-core, Tattva-Swarm, Ataraxia, Ataraxia Lab, COM, and the Live Arena runtime are local/operator-provisioned only — no public runtime endpoint.
 
 ## Pick a skill
 
@@ -33,7 +33,9 @@ RadhikaChain exposes a public, non-custodial API surface plus open client toolin
 | Migration spec and UTXO provenance commitment | `radhikachain-sovereign` |
 | Local Python SDK/CLI/MCP runtime (Jayah open-core) | `radhikachain-jayah` |
 | Tattva-Swarm CLI + MCP tools (open repos) | `radhikachain-tattvaswarm` |
+| Live Arena operator runbook (**internal only** runtime; public beta landing/HUD) | `radhikachain-live-arena` |
 | Ataraxia Tor/evidence/HTLC MCP (**internal only**) | `radhikachain-ataraxia` |
+| Ataraxia Lab workspace + MCP suite (**internal only**) | `radhikachain-ataraxia-lab` |
 | COM defensive tool catalog (**internal only**) | `radhikachain-com` |
 
 ## Quick discovery
@@ -50,4 +52,4 @@ node packages/cli/dist/cli.js dharma-status
 node packages/cli/dist/cli.js agent-card
 ```
 
-Public tooling lives in `deliciosoradha/radhika-public`. Docs: `docs/quickstart.md`, `docs/features.md`, `docs/payment-rails.md`, `docs/sdk.md`, `docs/cli.md`, `docs/mcp.md`, `docs/security.md`.
+Public tooling lives in `Rachikachain/radhika-public`. Docs: `docs/quickstart.md`, `docs/features.md`, `docs/payment-rails.md`, `docs/sdk.md`, `docs/cli.md`, `docs/mcp.md`, `docs/skills.md`, `docs/security.md`.

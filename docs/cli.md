@@ -2,14 +2,14 @@
 
 Zero-secret command-line client. Binary: `radhika` (ESM, Node.js >= 22).
 
-- npm published version: `0.1.1`
-- repository version: `0.2.0` — adds the free feature commands listed below
+- npm published version: `0.2.0` (verified 2026-12-26)
+- repository version: `0.2.0` — same release; includes the free feature commands listed below
 
 ```bash
-# published (0.1.1 subset)
+# published
 npx -y @radhikachain/cli <command>
 
-# repository (0.2.0)
+# repository build
 node packages/cli/dist/cli.js <command>
 ```
 
@@ -17,7 +17,7 @@ All JSON output is pretty-printed. Errors are printed as `{"ok":false,"error":"<
 
 ## Commands
 
-### Discovery and free data (0.1.1)
+### Discovery and free data (introduced in 0.1.1; included in 0.2.0)
 
 | Command | Description |
 |---|---|
@@ -30,7 +30,7 @@ All JSON output is pretty-printed. Errors are printed as `{"ok":false,"error":"<
 
 `call` flags: `--max-spend <usd>` (or `RADHIKA_MAX_SPEND_USD`, default `0`), `--rail auto|tempo|x402|evm`, `--method GET|POST`, `--body <json>`, `--dry-run`, `--allow-pay-to <0x...>`, `--tempo-bin <path>` (or `RADHIKA_TEMPO_BIN`).
 
-### Free feature commands (0.2.0)
+### Free feature commands (0.2.0+)
 
 | Command | Description |
 |---|---|
@@ -85,7 +85,9 @@ No API keys, wallet keys, or secrets are read by the CLI. There are no private e
 
 ## Version matrix
 
-| Command group | npm 0.1.1 | repo 0.2.0 |
+`npm 0.2.0` and repository `0.2.0` are the same release: all command groups below are available in both. The older npm `0.1.1` release only contained the discovery/free-data group.
+
+| Command group | npm 0.1.1 (legacy) | npm 0.2.0 / repo 0.2.0 |
 |---|---|---|
 | `catalog`, `inspect`/`parse-402`, `free`, `btc-status`, `health`, `call` | ✅ | ✅ |
 | `policy-spec`, `policy-evaluate`, `dharma-status`, `dharma-evaluate` | ❌ | ✅ |

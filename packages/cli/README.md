@@ -2,8 +2,8 @@
 
 Zero-secret CLI (`radhika`) for RadhikaChain paid/free agent resources, free control-plane features, and live BTC node telemetry.
 
-- **Published:** `0.1.1` on npm
-- **Repository:** `0.2.0` (adds the free feature commands below; not yet published)
+- **Published:** `0.2.0` on npm (verified 2026-12-26)
+- **Repository:** `0.2.0` — same release; includes the free feature commands below
 
 ```bash
 npx -y @radhikachain/cli catalog --free-only
@@ -30,4 +30,4 @@ radhika a2a policy.evaluate --input '{"accountName":"rad-agent","environment":"t
 
 Fail-closed defaults: `--max-spend` / `RADHIKA_MAX_SPEND_USD` default to `0`, so no paid request can proceed without an explicit budget. Real payments additionally require `--tempo-bin` / `RADHIKA_TEMPO_BIN` or your own SDK signer.
 
-Full command reference: [`docs/cli.md`](https://github.com/deliciosoradha/radhika-public/blob/main/docs/cli.md)
+Full command reference: [`docs/cli.md`](https://github.com/Rachikachain/radhika-public/blob/main/docs/cli.md)

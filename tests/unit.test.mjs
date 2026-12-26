@@ -210,7 +210,7 @@ test('MCP stdio server lists all 15 tools', async () => {
   }
 })
 
-test('repository docs, examples, and 16 skills are present and well-formed', () => {
+test('repository docs, examples, and 18 skills are present and well-formed', () => {
   for (const doc of [
     'README.md',
     'docs/quickstart.md',
@@ -232,7 +232,7 @@ test('repository docs, examples, and 16 skills are present and well-formed', () 
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort()
-  assert.equal(skillDirs.length, 16)
+  assert.equal(skillDirs.length, 18)
   assert.ok(skillDirs.includes('radhikachain'))
 
   for (const dir of skillDirs) {

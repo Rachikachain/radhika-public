@@ -68,7 +68,7 @@ The node is confirmed **pruned Bitcoin mainnet** (`read_only`, no wallet loaded 
 - Free skills: `arc.snapshot`, `policy.evaluate`, `intent.compose`, `htlc.derive_verify`, `jayah.router_plan`, `dharma.shield_evaluate`.
 - Paid skills (`mpp.*`) require MPP settlement; unpaid calls receive HTTP 402.
 
-Honest production state (verified 2026-12-20): `arc.snapshot` returns a completed task whose artifact is `{"ok":false,"error":"intent_verifier_not_configured"}` because Arc Mainnet contracts are not configured in the production Worker. The endpoint is healthy and honest about that; do not treat it as on-chain data until the operator configures the deployment.
+Honest production state (verified 2026-12-26): `RadhikaAgentIntent` is configured on Arc Mainnet `0x976bf3da2d5291880aee55afbccba8e64487bb6e` and `arc.snapshot` returns a completed task with artifact `{ok:true, chainId:5042, immutablesVerified:true, ...}`. `ShivaWonderSettlement`/Safe are still unconfigured in the production Worker (`settlement.configured:false` in `/api/onchain/snapshot` and `settlementSafe.configured:false` in the A2A artifact), with the explicit missing-env message. Report the fields verbatim; do not fabricate settlement state.
 
 ## Internal / operator-only plane
 
@@ -79,7 +79,9 @@ These are **not** public endpoints. They are listed so you know the boundary:
 | `radhika-mcp` remote MCP (`/mcp`) | Internet with operator-issued bearer token | Resource catalogue tools; auth required |
 | Jayah open-core runtime | Installed locally (`pip install git+https://github.com/Rachikachain/jayah-public.git`) | Deterministic routing, memory, brake, swarm |
 | Tattva-Swarm / tattvaswarm MCP | Operator-provisioned cluster/local tools | Deterministic swarm routing, brake, Ashta evaluation |
+| Radhika Live Arena runtime | Operator-provisioned local/cluster runtime; public beta landing/HUD at `arena.radhikachain.xyz` | Deterministic game engine, intents, oracle/registry jobs; no stable public API |
 | Ataraxia MCP | Operator-provisioned internal MCP | Tor/evidence/HTLC fail-closed tooling; no public endpoint |
+| Ataraxia Lab | Operator-provisioned private Rust workspace + local stdio MCP suite | Assets/tasks, content-addressed graphs, payment-gate receipts, defensive tooling; no public endpoint |
 | COM (`Catalogo Orquestado de Mantras`) | Operator-provisioned local IPC/stdio MCP | Defensive tool catalog with explicit approval tokens |
 
 Internal tools require cluster access, local credentials, or operator authorization. Nothing in this repository ships credentials for them, and their internal addresses are intentionally omitted.

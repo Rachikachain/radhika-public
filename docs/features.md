@@ -1,6 +1,6 @@
 # Verified public feature catalogue
 
-Everything below was checked live against production on **2026-12-20**. Unless marked paid/auth, requests are free and unauthenticated.
+Everything below was checked live against production on **2026-12-20**; Arc Mainnet on-chain/A2A/snapshot state was re-verified **2026-12-26**. Unless marked paid/auth, requests are free and unauthenticated.
 
 - Apex base URL: `https://radhikachain.xyz`
 - Pay base URL: `https://pay.radhikachain.xyz`
@@ -61,7 +61,7 @@ Free skills: `arc.snapshot`, `policy.evaluate`, `intent.compose`, `htlc.derive_v
 
 Paid skills (`mpp.audit`, `mpp.intent_verify`, `mpp.nonce_sweep`, `mpp.xdp_btc_telemetry`) require MPP payment; unpaid requests return HTTP 402.
 
-Honest state: `arc.snapshot` currently returns a failed task artifact `{ok:false, error:"intent_verifier_not_configured", chainId:5042}` because production Arc Mainnet contracts are not configured. `policy.evaluate` works and returns `decision` + `policyAudit`.
+Honest state (verified 2026-12-26): `arc.snapshot` completes with artifact data `ok:true`, `chainId:5042`, `immutablesVerified:true`, and the configured `RadhikaAgentIntent` address, while `settlementSafe.configured` is `false` because the Worker has no settlement/Safe env configured. `policy.evaluate` works and returns `decision` + `policyAudit`.
 
 ## 5. Telemetry, signals, BTC node
 
@@ -93,8 +93,8 @@ BTC node status fields (SDK `BtcNodeStatus`): `network`, `chain`, `ready`, `read
 
 | Method | Path | Price | Notes |
 |---|---|---|---|
-| GET | `/api/onchain/snapshot` | free | Arc snapshot; current production: `chainId:5042`, `intent.configured:false`, `settlement.configured:false` with explicit messages. |
-| GET | `/api/onchain/logs` | free | Chunked event log scan; currently `configured:false`, `count:0`. |
+| GET | `/api/onchain/snapshot` | free | Arc snapshot; production verified 2026-12-26: `chainId:5042`, `intent.configured:true` (`0x976bf3da2d5291880aee55afbccba8e64487bb6e`), `settlement.configured:false` with explicit missing-env message. |
+| GET | `/api/onchain/logs` | free | Chunked event log scan; verified 2026-12-26 for `contract=intent` (`scannedBlocks:47500`, `count:1`, events include signer/payloadHash). |
 | GET/POST | `/api/mpp/audit` | **0.01 USD** | Live Arc + Safe + local policy audit. |
 | POST | `/api/mpp/intent-verify` | **0.01 USD** | Canonical EIP-191 intent builder, ECDSA recovery, `eth_call` simulator. |
 | POST | `/api/mpp/nonce-sweep` | **0.01 USD** | Parallel nonce availability sweep (up to 25). |
@@ -140,12 +140,14 @@ These features are **not** exposed at a public HTTP endpoint. Do not link them a
 
 - **Jayah open-core runtime** — Python SDK/CLI/MCP installed from the public repo [`Rachikachain/jayah-public`](https://github.com/Rachikachain/jayah-public).
 - **Tattva-Swarm** — open repos [`deliciosoradha/tattvaswarm`](https://github.com/deliciosoradha/tattvaswarm) and [`tattvaswarm-radhika`](https://github.com/deliciosoradha/tattvaswarm-radhika); internal operator deployments expose `tattvaswarm_*` MCP tools only to provisioned clients.
+- **Radhika Live Arena** — internal operator runtime and private codebase; only a public beta landing/HUD is reachable at `https://arena.radhikachain.xyz` (no stable public API). See `radhikachain-live-arena`.
 - **Ataraxia** — internal operator service + MCP only; no public endpoint. Requires operator access.
+- **Ataraxia Lab** — private Rust workspace + local stdio MCP suite; no public endpoint or package. See `radhikachain-ataraxia-lab`.
 - **COM (Catalogo Orquestado de Mantras)** — private repository; local IPC/stdio MCP only, with per-tool approval tokens. Not a public package or endpoint.
 
-## 12. Honest production state (as of 2026-12-20)
+## 12. Honest production state (as of 2026-12-26)
 
-- Arc production network is **Mainnet (5042)**, but `RadhikaAgentIntent` and `ShivaWonderSettlement`/Safe are **not configured** in the Worker; `/api/onchain/snapshot` and `arc.snapshot` report this explicitly.
+- Arc production network is **Mainnet (5042)**. `RadhikaAgentIntent` (`0x976bf3da2d5291880aee55afbccba8e64487bb6e`) is configured; `/api/onchain/snapshot`, `/api/onchain/logs`, and A2A `arc.snapshot` return live on-chain data. `ShivaWonderSettlement`/Safe remain **not configured** in the Worker (`settlement.configured:false`), reported explicitly.
 - Router LLM upstream bridge is not configured; `plan` works locally, `chat` is gated by payment/SIWE/API key and will not infer until configured.
 - The RADH node remains at seed-stage height **218,078**; validation/re-start is gated on DharmaShield, not on external PoW.
 - The BTC payment rail is not publicly advertised (no published `BTC_RECIPIENT`); the BTC node is healthy pruned mainnet.
