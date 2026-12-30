@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: Rachikachain/.github/.github/workflows/reusable-pr-validate.yml@main
+    with:
+      node_version: "22"
+      install_cmd: npm ci --no-audit --no-fund
+      build_cmd: npm run build
+      typecheck_cmd: npm run typecheck
+      test_cmd: npm run test:unit
+      pack_cmd: npm run pack:check
