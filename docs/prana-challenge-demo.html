@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRANA Compute Challenge (test)</title>
+<style>
+  body{font:14px/1.4 system-ui, sans-serif;max-width:900px;margin:24px auto;padding:0 16px;background:#0b0f14;color:#e7edf3}
+  button{padding:10px 14px;border-radius:8px;border:1px solid #3a4a5a;background:#18212b;color:#fff;cursor:pointer}
+  input{padding:8px;border-radius:8px;border:1px solid #3a4a5a;background:#111821;color:#fff;width:100%}
+  pre{white-space:pre-wrap;background:#111821;padding:12px;border-radius:8px;border:1px solid #243040}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .muted{color:#9fb0c0}
+</style>
+<h1>PRANA Compute Challenge</h1>
+<p class="muted">Demo público. Verificación server-side. <b>Sin valor monetario / sin mint on-chain</b>. Crédito de prueba solamente.</p>
+<div class="row">
+  <label>Endpoint base<input id="base" value="http://139.144.213.131:30787"></label>
+  <label>Tamaño n (16..128)<input id="n" value="64" type="number" min="16" max="128"></label>
+</div>
+<p>
+  <button id="run">Obtener reto + calcular + enviar</button>
+  <button id="cpu">Forzar CPU</button>
+</p>
+<pre id="out">Listo.</pre>
+<script>
+const out = document.getElementById('out');
+const log = (...a) => { out.textContent += '\n' + a.join(' '); out.scrollTop = out.scrollHeight; };
+const reset = (s) => { out.textContent = s; };
+
+function xorshift32(seed){ let x=seed>>>0||0x9e3779b9; return ()=>{ x^=x<<13; x>>>=0; x^=x>>>17; x>>>=0; x^=x<<5; x>>>=0; return x>>>0; }; }
+function bytesFromHex(hex){ const out=new Uint8Array(hex.length/2); for(let i=0;i<out.length;i++) out[i]=parseInt(hex.slice(i*2,i*2+2),16); return out; }
+function seeded(n, seedHex){ const sb=bytesFromHex(seedHex.slice(0,8).padEnd(8,'0')); let seed=0; for(const b of sb) seed=((seed<<8)|b)>>>0; const rnd=xorshift32(seed); const m=new Int32Array(n*n); for(let i=0;i<m.length;i++) m[i]=(rnd()%2001)-1000; return m; }
+function matmulCPU(A,B,n){ const C=new Int32Array(n*n); for(let i=0;i<n;i++){ for(let k=0;k<n;k++){ const aik=A[i*n+k]; if(aik===0) continue; for(let j=0;j<n;j++) C[i*n+j]=(C[i*n+j]+aik*B[k*n+j])|0; } } return C; }
+async function sha256(bytes){ const d=await crypto.subtle.digest('SHA-256', bytes); return Array.from(new Uint8Array(d)).map(b=>b.toString(16).padStart(2,'0')).join(''); }
+function encodeI32(m){ const out=new Uint8Array(m.length*4); const v=new DataView(out.buffer); for(let i=0;i<m.length;i++) v.setInt32(i*4,m[i],true); return out; }
+
+async function matmulWebGPU(A,B,n){
+  if (!navigator.gpu) throw new Error('WebGPU no disponible');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error('No hay adaptador GPU');
+  const device = await adapter.requestDevice();
+  const shader = `
+    @group(0) @binding(0) var<storage, read> A : array<i32>;
+    @group(0) @binding(1) var<storage, read> B : array<i32>;
+    @group(0) @binding(2) var<storage, read_write> C : array<i32>;
+    struct P { n:u32 };
+    @group(0) @binding(3) var<uniform> p : P;
+    @compute @workgroup_size(8,8)
+    fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+      let row = gid.x; let col = gid.y; let n = p.n;
+      if (row >= n || col >= n) { return; }
+      var sum:i32 = 0;
+      for (var k:u32 = 0u; k < n; k = k + 1u) {
+        sum = sum + A[row*n + k] * B[k*n + col];
+      }
+      C[row*n + col] = sum;
+    }`;
+  const module = device.createShaderModule({code:shader});
+  const bindGroupLayout = device.createBindGroupLayout({entries:[
+    {binding:0, visibility:GPUShaderStage.COMPUTE, buffer:{type:'read-only-storage'}},
+    {binding:1, visibility:GPUShaderStage.COMPUTE, buffer:{type:'read-only-storage'}},
+    {binding:2, visibility:GPUShaderStage.COMPUTE, buffer:{type:'storage'}},
+    {binding:3, visibility:GPUShaderStage.COMPUTE, buffer:{type:'uniform'}},
+  ]});
+  const pipeline = device.createComputePipeline({layout: device.createPipelineLayout({bindGroupLayouts:[bindGroupLayout]}), compute:{module, entryPoint:'main'}});
+  const mk = (arr, usage) => { const b=device.createBuffer({size:arr.byteLength, usage, mappedAtCreation:true}); new Int32Array(b.getMappedRange()).set(arr); b.unmap(); return b; };
+  const bufA = mk(A, GPUBufferUsage.STORAGE);
+  const bufB = mk(B, GPUBufferUsage.STORAGE);
+  const bufC = device.createBuffer({size:A.byteLength, usage: GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+  const uniform = device.createBuffer({size:4, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(uniform,0,new Uint32Array([n]));
+  const read = device.createBuffer({size:A.byteLength, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const bind = device.createBindGroup({layout:bindGroupLayout, entries:[
+    {binding:0,resource:{buffer:bufA}},{binding:1,resource:{buffer:bufB}},{binding:2,resource:{buffer:bufC}},{binding:3,resource:{buffer:uniform}}
+  ]});
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginComputePass();
+  pass.setPipeline(pipeline); pass.setBindGroup(0, bind);
+  pass.dispatchWorkgroups(Math.ceil(n/8), Math.ceil(n/8));
+  pass.end();
+  enc.copyBufferToBuffer(bufC,0,read,0,A.byteLength);
+  device.queue.submit([enc.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const C = new Int32Array(read.getMappedRange().slice(0));
+  read.unmap();
+  for (const b of [bufA,bufB,bufC,uniform,read]) b.destroy();
+  return C;
+}
+
+async function run(forceCPU=false){
+  const base = document.getElementById('base').value.replace(/\/+$/,'');
+  const n = Math.max(16, Math.min(128, Number(document.getElementById('n').value)||64));
+  reset('Solicitando reto...');
+  const ch = await (await fetch(base + '/prana/challenge?n='+n)).json();
+  if (!ch.ok) throw new Error(JSON.stringify(ch));
+  log('Reto:', ch.challenge.id, 'n='+ch.challenge.n, ch.challenge.algorithm);
+  const A = seeded(ch.challenge.n, ch.challenge.seedA);
+  const B = seeded(ch.challenge.n, ch.challenge.seedB);
+  let C, mode;
+  const t0 = performance.now();
+  try {
+    if (forceCPU) throw new Error('CPU forzada');
+    C = await matmulWebGPU(A,B,ch.challenge.n); mode='WebGPU';
+  } catch (e) {
+    log('WebGPU no usado:', e.message, '-> fallback CPU');
+    C = matmulCPU(A,B,ch.challenge.n); mode='CPU';
+  }
+  const ms = (performance.now()-t0).toFixed(1);
+  log('Cálculo:', mode, ms+'ms');
+  const resultHash = await sha256(encodeI32(C));
+  log('resultHash:', resultHash);
+  const sub = await (await fetch(base + '/prana/submit', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({id: ch.challenge.id, resultHash})})).json();
+  log('Respuesta:', JSON.stringify(sub, null, 2));
+}
+document.getElementById('run').onclick = ()=>run(false).catch(e=>{log('ERROR', e.message); console.error(e);});
+document.getElementById('cpu').onclick = ()=>run(true).catch(e=>{log('ERROR', e.message); console.error(e);});
+</script>
+</html>
