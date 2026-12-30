@@ -1,6 +1,6 @@
 {
   "name": "@radhikachain/dharmashield",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "DharmaShield \u2014 Proof-of-Karma verification, karma receipts, and authenticated peer attestations for RADH validators",
   "license": "MIT",
   "homepage": "https://github.com/deliciosoradha/radhika-public/tree/main/packages/dharmashield",

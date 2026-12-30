@@ -7,7 +7,7 @@ description: Verify RADH block headers and Proof-of-Karma receipts, read the pub
 
 Evidence-only skill. It does not mine, spend, broadcast, or sign anything on your behalf.
 
-- **Network:** RADH mainnet (magic `fcbdb4d9`, port `8108`, bech32 `radh`)
+- **Network:** RADH mainnet v4.5+ (P2P wire magic `52414448` = "RADH", port `8108`, bech32 `radh`; v4.3 disk magic `fcbdb4d9`)
 - **Activation:** PoK activation time `1790812800` (2026-10-01T00:00:00Z)
 - **PoK rules:** `CheckProofOfKarma` via SHA3-256(SHA3-256(header) || commitment16). Nonce must be a multiple of 108 (genesis `1996090516` excepted).
 - **Public API (curl, primary hub):** <https://btc.radhikachain.xyz/karma>

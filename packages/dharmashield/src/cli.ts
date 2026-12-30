@@ -7,6 +7,7 @@ import {
   PEER_SPEC,
   BASE_PUBLIC_URL,
   RADH_CHECKPOINT,
+  EXPLORER_PUBLIC_URL,
 } from './constants.js'
 import { verifyBlockHeader, buildPokReceipt, type KarmaCommitment } from './pok.js'
 import { runSecurityBenchmark, formatBenchmarkReport } from './benchmark.js'
@@ -18,7 +19,7 @@ import {
   publicCerts,
 } from './peer.js'
 
-const VERSION = '0.1.1'
+const VERSION = '0.2.0'
 
 type Flags = Record<string, string | boolean>
 
@@ -54,14 +55,18 @@ function usage(): string {
     '  dharmashield submit --header <hex> [--karma-score N] [--prana-burned N] [--validator-age-blocks N] [--base-url <origin>] [--json]',
     '  dharmashield skill [--json]',
     '  dharmashield benchmark [--base-url <origin>] [--timeout-ms <ms>] [--json]',
-    '  dharmashield peer [--peer-id <id>] [--source rpc|peer|gateway] [--rpc-url <url>] [--source-url <url>] [--listen <host:port>] [--keys-file <path>] [--poll-ms <ms>] [--hub-url <url>] [--hub-api-path <path>] [--fallback-hub-url <url>] [--gate-hmac-key <secret>]',
+    '  dharmashield peer [--peer-id <id>] [--source rpc|peer|gateway] [--rpc-url <url>] [--source-url <url>] [--listen <host:port>] [--keys-file <path>] [--poll-ms <ms>] [--hub-url <url>] [--hub-api-path <path>] [--fallback-hub-url <url>] [--gate-hmac-key <secret>] [--max-headers <n>] [--no-hub]',
+    '  dharmashield explorer tip [--explorer-url <url>] [--json]',
+    '  dharmashield explorer blocks [--limit N] [--before H] [--explorer-url <url>] [--json]',
+    '  dharmashield explorer block <height|hash> [--explorer-url <url>] [--json]',
+    '  dharmashield explorer tx <txid> [--hex] [--explorer-url <url>] [--json]',
     '  dharmashield keygen --key-file <path> --peer-id <id>',
     '  dharmashield keygen --list-public --key-file <path>',
     '  dharmashield version',
     '',
     'Defaults come from DS_PEER_ID / DS_KEYS_FILE / DS_SOURCE / DS_RPC_URL / DS_RPC_USER /',
     'DS_RPC_PASS / DS_SOURCE_URL / DS_HUB_URL / DS_LISTEN_HOST / DS_LISTEN_PORT /',
-    'DS_POLL_MS / DS_CHECKPOINT_HEIGHT / DS_CHECKPOINT_HASH.',
+    'DS_POLL_MS / DS_CHECKPOINT_HEIGHT / DS_CHECKPOINT_HASH / DS_EXPLORER_URL.',
     `Checkpoint default: height ${RADH_CHECKPOINT.height} (${RADH_CHECKPOINT.hash.slice(0, 16)}…).`,
   ].join('\n')
 }
@@ -154,12 +159,12 @@ async function runPeerCommand(flags: Flags): Promise<void> {
     pollMs: flagNum(flags, 'poll-ms', fallback.pollMs)!,
     checkpointHeight: flagNum(flags, 'checkpoint-height', fallback.checkpointHeight)!,
     checkpointHash: flagStr(flags, 'checkpoint-hash', fallback.checkpointHash),
-    source: flagStr(flags, 'source', fallback.source) as 'rpc' | 'peer',
+    source: flagStr(flags, 'source', fallback.source) as 'rpc' | 'peer' | 'gateway',
     sourceUrl: flagStr(flags, 'source-url', fallback.sourceUrl),
     rpcUrl: flagStr(flags, 'rpc-url', fallback.rpcUrl),
     rpcUser: flagStr(flags, 'rpc-user', fallback.rpcUser),
     rpcPass: flagStr(flags, 'rpc-pass', fallback.rpcPass),
-    hubUrl: flagStr(flags, 'hub-url', fallback.hubUrl),
+    hubUrl: flagBool(flags, 'no-hub') ? '' : flagStr(flags, 'hub-url', fallback.hubUrl),
     hubApiPath: flagStr(flags, 'hub-api-path', fallback.hubApiPath),
     fallbackHubUrl: flagStr(flags, 'fallback-hub-url', fallback.fallbackHubUrl),
     gateHmacKey: flagStr(flags, 'gate-hmac-key', fallback.gateHmacKey),
@@ -195,8 +200,45 @@ async function keygenCommand(flags: Flags): Promise<void> {
   process.stdout.write(JSON.stringify({ peerId: cert.peerId, fingerprint: cert.fingerprint }, null, 2) + '\n')
 }
 
+function explorerBase(flags: Flags): string {
+  return (flagStr(flags, 'explorer-url', process.env.DS_EXPLORER_URL || EXPLORER_PUBLIC_URL) || EXPLORER_PUBLIC_URL).replace(/\/+$/, '')
+}
+
+async function runExplorerCommand(positionals: string[], flags: Flags): Promise<void> {
+  const base = explorerBase(flags)
+  const sub = positionals[0] || 'tip'
+  let path: string
+  if (sub === 'tip') {
+    path = '/explorer/tip'
+  } else if (sub === 'blocks') {
+    const params = new URLSearchParams()
+    const limit = flagNum(flags, 'limit')
+    const before = flagNum(flags, 'before')
+    if (limit !== undefined) params.set('limit', String(limit))
+    if (before !== undefined) params.set('before', String(before))
+    path = `/explorer/blocks${params.size ? `?${params}` : ''}`
+  } else if (sub === 'block') {
+    const id = positionals[1]
+    if (!id) throw new Error('explorer block requires <height|hash>')
+    path = `/explorer/block/${encodeURIComponent(id)}`
+  } else if (sub === 'tx') {
+    const txid = positionals[1]
+    if (!txid) throw new Error('explorer tx requires <txid>')
+    path = `/explorer/tx/${encodeURIComponent(txid)}${flagBool(flags, 'hex') ? '?hex=1' : ''}`
+  } else {
+    throw new Error(`unknown explorer subcommand: ${sub}`)
+  }
+  const res = await fetch(`${base}${path}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
+  const text = await res.text()
+  let json: unknown
+  try { json = JSON.parse(text) } catch { json = { ok: false, error: `non-JSON response (HTTP ${res.status})` } }
+  const out = flagBool(flags, 'json') ? { status: res.status, response: json } : json
+  process.stdout.write(JSON.stringify(out, null, 2) + '\n')
+  if (!res.ok || (json && typeof json === 'object' && (json as Record<string, unknown>).ok === false)) process.exitCode = 1
+}
+
 async function run(): Promise<void> {
-  const { command, flags } = parseArgs(process.argv.slice(2))
+  const { command, positionals, flags } = parseArgs(process.argv.slice(2))
   if (command === 'help' || command === '--help' || command === '-h') {
     process.stdout.write(usage() + '\n')
     return
@@ -249,6 +291,7 @@ async function run(): Promise<void> {
   }
   if (command === 'peer') return runPeerCommand(flags)
   if (command === 'keygen') return keygenCommand(flags)
+  if (command === 'explorer') return runExplorerCommand(positionals, flags)
   throw new Error(`unknown command: ${command}`)
 }
 

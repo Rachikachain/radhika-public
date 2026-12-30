@@ -13,7 +13,10 @@ export const RADH_GENESIS_NONCE = 1996090516
 export const RADH_DHARMA_NONCE_MODULUS = 108
 export const RADH_KARMA_MAX_SCORE = 10000
 export const RADH_POW_LIMIT = BigInt('0x00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff')
-export const RADH_MAGIC_HEX = 'fcbdb4d9'
+/** RADH v4.5+ P2P wire magic ("RADH" = 0x52414448); v4.3 used the legacy 0xfcbdb4d9 block magic. */
+export const RADH_MAGIC_HEX = '52414448'
+/** Public PoK explorer + WebSocket P2P bridge served by the dharma-peer NodePort. */
+export const EXPLORER_PUBLIC_URL = 'http://139.144.213.131:30787'
 export const RADH_DEFAULT_PORT = 8108
 export const RADH_BECH32_HRP = 'radh'
 

@@ -189,6 +189,239 @@ test('peer-source sync rejects a wrong checkpoint', async () => {
   })
 })
 
+test('peer-source paginates /explorer/headers when /chain/tip is trimmed, then syncs incrementally', async () => {
+  const window = await buildWindow({ baseHeight: 500, count: 6 })
+  const headers = window.headers.map((h) => ({ ...h }))
+  let tip = window.tip
+  const requested = []
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    if (url.pathname === '/chain/tip') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        checkpoint: window.checkpoint,
+        tip,
+        headers: [headers[headers.length - 1]],
+        headersSinceCheckpoint: headers.length - 1,
+        source: 'rpc',
+        verified: true,
+        errors: [],
+      }))
+      return
+    }
+    if (url.pathname === '/explorer/headers') {
+      const start = Number(url.searchParams.get('start'))
+      const count = Number(url.searchParams.get('count'))
+      requested.push([start, count])
+      const slice = headers
+        .filter((h) => h.height >= start && h.height < start + count)
+        .map((h) => ({ height: h.height, hash: h.hash, headerHex: h.headerHex }))
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, checkpoint: window.checkpoint, headers: slice }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  try {
+    const { fetchChainWindow } = await import('../dist/peer.js')
+    const config = {
+      peerId: 'test',
+      keysFile: '/dev/null',
+      listenHost: '127.0.0.1',
+      listenPort: 0,
+      pollMs: 1000,
+      checkpointHeight: window.checkpoint.height,
+      checkpointHash: window.checkpoint.hash,
+      activationTime: RADH_KARMA_ACTIVATION_TIME,
+      source: 'peer',
+      sourceUrl: `http://127.0.0.1:${port}`,
+      maxHeaders: 2,
+    }
+    const synced = await fetchChainWindow(config, null)
+    assert.equal(synced.errors.length, 0)
+    assert.equal(synced.tip.verified, true)
+    assert.equal(synced.headers.length, 6)
+    assert.equal(synced.headers[0].height, 500)
+    assert.deepEqual(requested, [[500, 2], [502, 2], [504, 2]])
+
+    // Extend the chain by two blocks; incremental sync must only fetch new heights.
+    let prev = tip.hash
+    for (let i = 0; i < 2; i += 1) {
+      const h = makeHeader({ prevDisplay: prev, time: RADH_KARMA_ACTIVATION_TIME + (7 + i) * 600 })
+      const entry = { height: 506 + i, headerHex: h.hex, hash: h.hash }
+      headers.push(entry)
+      prev = h.hash
+      tip = {
+        height: entry.height,
+        hash: entry.hash,
+        headerHex: entry.hex,
+        time: entry.time,
+        bits: entry.bits,
+        nonce: entry.nonce,
+        path: 'proof-of-karma',
+        pokRequired: true,
+        verified: true,
+      }
+    }
+    requested.length = 0
+    const extended = await fetchChainWindow(config, synced)
+    assert.equal(extended.errors.length, 0)
+    assert.equal(extended.tip.height, 507)
+    assert.equal(extended.tip.verified, true)
+    assert.deepEqual(extended.headers.map((h) => h.height), [506, 507])
+    assert.deepEqual(requested, [[506, 2]])
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+async function withRpcChain(chain, fn) {
+  const byHeight = new Map(chain.map((h) => [h.height, h]))
+  const byHash = new Map(chain.map((h) => [h.hash, h]))
+  const requestedHeights = []
+  let tipHeight = chain[chain.length - 1].height
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      const request = JSON.parse(body)
+      const respond = (result) => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '1.0', id: request.id, result }))
+      }
+      const fail = (code, message) => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '1.0', id: request.id, error: { code, message } }))
+      }
+      if (request.method === 'getblockchaininfo') {
+        return respond({ chain: 'main', blocks: tipHeight, headers: tipHeight, bestblockhash: byHeight.get(tipHeight).hash })
+      }
+      const height = Number(request.params?.[0])
+      if (request.method === 'getblockhash') {
+        const entry = byHeight.get(height)
+        if (!entry) return fail(-8, 'Block height out of range')
+        return respond(entry.hash)
+      }
+      if (request.method === 'getblockheader') {
+        const entry = byHash.get(String(request.params?.[0]))
+        if (!entry) return fail(-5, 'Block not found')
+        requestedHeights.push(entry.height)
+        return respond(entry.hex)
+      }
+      return fail(-32601, 'Method not found')
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  try {
+    return await fn({
+      url: `http://127.0.0.1:${port}`,
+      requestedHeights,
+      setTip: (height) => { tipHeight = height },
+      addBlock: (entry) => {
+        chain.push(entry)
+        byHeight.set(entry.height, entry)
+        byHash.set(entry.hash, entry)
+      },
+    })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+async function buildRpcChain({ baseHeight = 500, count = 6 } = {}) {
+  const headers = []
+  let prev = '11'.repeat(32)
+  for (let i = 0; i < count; i += 1) {
+    const h = makeHeader({ prevDisplay: prev, time: RADH_KARMA_ACTIVATION_TIME + i * 600 })
+    headers.push({ height: baseHeight + i, ...h })
+    prev = h.hash
+  }
+  return headers
+}
+
+test('RPC sync catches up in bounded chunks past maxHeaders', async () => {
+  const chain = await buildRpcChain({ baseHeight: 500, count: 5 })
+  await withRpcChain(chain, async ({ url }) => {
+    const { fetchRpcWindow } = (await import('../dist/peer.js')).__peerInternals
+    const config = {
+      peerId: 'test',
+      keysFile: '/dev/null',
+      listenHost: '127.0.0.1',
+      listenPort: 0,
+      pollMs: 1000,
+      checkpointHeight: 500,
+      checkpointHash: chain[0].hash,
+      activationTime: RADH_KARMA_ACTIVATION_TIME,
+      source: 'rpc',
+      rpcUrl: url,
+      rpcUser: '',
+      rpcPass: '',
+      maxHeaders: 2,
+    }
+    // 5 blocks since checkpoint > maxHeaders=2 would have failed under the old cap.
+    const synced = await fetchRpcWindow(config)
+    assert.equal(synced.errors.length, 0)
+    assert.equal(synced.tip.height, 504)
+    assert.equal(synced.tip.hash, chain[4].hash)
+    assert.equal(synced.headersSinceCheckpoint, 4)
+    assert.equal(synced.tip.verified, true)
+  })
+})
+
+test('RPC incremental sync extends only new headers and rejects a bad parent', async () => {
+  const chain = await buildRpcChain({ baseHeight: 600, count: 7 })
+  await withRpcChain(chain, async ({ url, requestedHeights, setTip, addBlock }) => {
+    const { fetchRpcWindow } = (await import('../dist/peer.js')).__peerInternals
+    const config = {
+      peerId: 'test',
+      keysFile: '/dev/null',
+      listenHost: '127.0.0.1',
+      listenPort: 0,
+      pollMs: 1000,
+      checkpointHeight: 600,
+      checkpointHash: chain[0].hash,
+      activationTime: RADH_KARMA_ACTIVATION_TIME,
+      source: 'rpc',
+      rpcUrl: url,
+      rpcUser: '',
+      rpcPass: '',
+      maxHeaders: 16,
+    }
+    setTip(602)
+    const first = await fetchRpcWindow(config)
+    assert.equal(first.tip.height, 602)
+    assert.deepEqual(first.headers.map((h) => h.height), [600, 601, 602])
+    requestedHeights.length = 0
+
+    // Same tip: cached window is returned without fetching headers.
+    const unchanged = await fetchRpcWindow(config, first)
+    assert.equal(unchanged, first)
+    assert.equal(requestedHeights.length, 0)
+
+    // Tip advances by 4: only 603..606 are fetched and linked to the previous tip.
+    setTip(606)
+    const extended = await fetchRpcWindow(config, first)
+    assert.equal(extended.errors.length, 0)
+    assert.equal(extended.tip.height, 606)
+    assert.equal(extended.tip.verified, true)
+    assert.deepEqual(extended.headers.map((h) => h.height), [603, 604, 605, 606])
+    assert.equal(extended.headersSinceCheckpoint, 6)
+    assert.deepEqual(requestedHeights, [603, 604, 605, 606])
+
+    // A PoK-valid header whose parent does not match the previous tip fails closed.
+    const bad = makeHeader({ prevDisplay: '22'.repeat(32), time: RADH_KARMA_ACTIVATION_TIME + 7 * 600 })
+    addBlock({ height: 607, ...bad })
+    setTip(607)
+    const broken = await fetchRpcWindow(config, extended)
+    assert.equal(broken.tip.verified, false)
+    assert.ok(broken.errors.some((err) => err.includes('parent hash mismatch')))
+  })
+})
+
 test('gateway header serialization reconstructs the real archived tip', () => {
   // Fields as returned by the public RADH gateway (getblockheader, parsed).
   const fields = {

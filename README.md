@@ -21,9 +21,9 @@ This repository contains the open client tooling (**SDK, CLI, MCP server**), ver
 | [`@radhikachain/sdk`](packages/sdk) | npm `0.2.0` | `parse402`, fail-closed `enforceBudget` / `paidFetch`, `discoverCatalog`, `fetchFreeSample`, BTC WSS helpers, plus free helpers for policy, Dharma Shield, router plan, agent card, and A2A free skills |
 | [`@radhikachain/cli`](packages/cli) | npm `0.2.0` | `radhika` CLI for catalog, 402 inspection, free feeds, BTC status, health, fail-closed paid calls, policy, Dharma Shield, router, A2A |
 | [`@radhikachain/mcp`](packages/mcp) | npm `0.2.0` | `radhika-mcp` stdio MCP server (15 tools) for MCP clients such as Claude Desktop, Cursor, and OpenCode |
-| [`@radhikachain/dharmashield`](packages/dharmashield) | npm `0.1.1` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, and the authorized peer runtime |
+| [`@radhikachain/dharmashield`](packages/dharmashield) | source `0.2.0` | Proof-of-Karma verification and signed validator attestations: deterministic RADH header receipts, public quorum status, explorer CLI, and the authorized peer runtime |
 
-All four packages are published on npm. The zero-install quickstart below runs directly against the published `0.2.0` packages. Note: the `@radhikachain/dharmashield@0.1.1` tarball's `dharmashield version` banner still prints `0.1.0`; the source constant is corrected in this repository for the next release. See [docs/cli.md](docs/cli.md) for the command matrix.
+All four packages are published on npm (DharmaShield source `0.2.0` in this repo adds explorer/peer-sync fixes). The zero-install quickstart below runs directly against the published packages. See [docs/cli.md](docs/cli.md) for the command matrix.
 
 ## Quickstart
 

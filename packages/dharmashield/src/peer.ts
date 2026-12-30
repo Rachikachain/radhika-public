@@ -196,7 +196,7 @@ export function defaultPeerConfig(overrides: Partial<PeerConfig> = {}): PeerConf
     rpcUrl: overrides.rpcUrl || process.env.DS_RPC_URL || process.env.BTC_RPC_URL || 'http://127.0.0.1:8332',
     rpcUser: overrides.rpcUser || process.env.DS_RPC_USER || process.env.BTC_RPC_USER || '',
     rpcPass: overrides.rpcPass || process.env.DS_RPC_PASS || process.env.BTC_RPC_PASS || '',
-    hubUrl: overrides.hubUrl || process.env.DS_HUB_URL || 'https://radhikachain.xyz',
+    hubUrl: overrides.hubUrl !== undefined ? overrides.hubUrl : (process.env.DS_HUB_URL || 'https://radhikachain.xyz'),
     hubApiPath: overrides.hubApiPath ?? process.env.DS_HUB_API_PATH ?? '/api/dharma-shield/karma',
     fallbackHubUrl: overrides.fallbackHubUrl || process.env.DS_FALLBACK_HUB_URL || undefined,
     gateHmacKey: overrides.gateHmacKey || process.env.DS_GATE_HMAC_KEY || undefined,
@@ -223,18 +223,7 @@ async function rpcCall(rpcUrl: string, rpcUser: string, rpcPass: string, method:
   return parsed?.result
 }
 
-async function fetchRpcWindow(config: PeerConfig): Promise<ChainWindow> {
-  const info = await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockchaininfo', []) as any
-  const tipHeight = Number(info?.blocks)
-  if (!Number.isFinite(tipHeight)) throw new Error('getblockchaininfo: missing blocks')
-  if (tipHeight < config.checkpointHeight) {
-    throw new Error(`tip height ${tipHeight} is below checkpoint ${config.checkpointHeight}`)
-  }
-  const rangeStart = config.checkpointHeight
-  const rangeEnd = tipHeight
-  if (rangeEnd - rangeStart > config.maxHeaders!) {
-    throw new Error(`tip advanced by too many blocks (${rangeEnd - rangeStart}); refusing unbounded sync`)
-  }
+async function fetchRpcHeaders(config: PeerConfig, rangeStart: number, rangeEnd: number): Promise<VerifiedHeader[]> {
   const headers: VerifiedHeader[] = []
   for (let height = rangeStart; height <= rangeEnd; height += 1) {
     const hash = (await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockhash', [height])) as string
@@ -242,13 +231,14 @@ async function fetchRpcWindow(config: PeerConfig): Promise<ChainWindow> {
     const headerHex = (await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockheader', [hash, false])) as string
     if (!/^[0-9a-f]{160}$/.test(headerHex)) throw new Error(`getblockheader(${height}): bad hex`)
     const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
+    const parsed = parseHeaderHex(headerHex)
     headers.push({
       height,
       headerHex,
       hash,
-      time: verification.time ?? parseHeaderHex(headerHex).time,
-      bits: parseHeaderHex(headerHex).bits,
-      nonce: parseHeaderHex(headerHex).nonce,
+      time: verification.time ?? parsed.time,
+      bits: parsed.bits,
+      nonce: parsed.nonce,
       validation: {
         ok: verification.ok,
         pokRequired: verification.pokRequired,
@@ -259,13 +249,141 @@ async function fetchRpcWindow(config: PeerConfig): Promise<ChainWindow> {
       },
     })
   }
-  if (headers.length === 0) throw new Error('empty chain window')
-  return assembleWindow(config, headers, 'rpc')
+  return headers
 }
 
-export async function fetchPeerWindow(sourceUrl: string, config: PeerConfig): Promise<ChainWindow> {
-  const url = sourceUrl.replace(/\/+$/, '') + '/chain/tip'
-  const res = await fetch(url, { signal: AbortSignal.timeout(30000) })
+async function fetchRpcWindow(config: PeerConfig, previousWindow: ChainWindow | null = null): Promise<ChainWindow> {
+  const info = await rpcCall(config.rpcUrl!, config.rpcUser!, config.rpcPass!, 'getblockchaininfo', []) as any
+  const tipHeight = Number(info?.blocks)
+  if (!Number.isFinite(tipHeight)) throw new Error('getblockchaininfo: missing blocks')
+  if (tipHeight < config.checkpointHeight) {
+    throw new Error(`tip height ${tipHeight} is below checkpoint ${config.checkpointHeight}`)
+  }
+  const maxHeaders = Math.max(1, config.maxHeaders ?? 1024)
+
+  // Fast path: extend from the last locally verified tip without re-fetching
+  // the whole chain. A tampered extension still fails closed via parent-hash
+  // and PoK validation in assembleIncrementalWindow.
+  const previousTip = previousWindow && windowIsVerified(previousWindow) ? previousWindow.tip : null
+  if (previousTip) {
+    const currentTipHash = String(info?.bestblockhash ?? '').toLowerCase()
+    if (previousTip.height === tipHeight && currentTipHash && currentTipHash === String(previousTip.hash).toLowerCase()) {
+      return previousWindow!
+    }
+    if (tipHeight > previousTip.height && tipHeight - previousTip.height <= maxHeaders) {
+      const headers = await fetchRpcHeaders(config, previousTip.height + 1, tipHeight)
+      return assembleIncrementalWindow(config, previousTip, headers, 'rpc')
+    }
+  }
+
+  // Initial/backfill sync: verify in bounded chunks of at most maxHeaders so a
+  // node that is many blocks ahead (e.g. the live RADH chain past the pinned
+  // checkpoint) can be caught up without unbounded single-shot RPC windows.
+  let window: ChainWindow | null = null
+  let nextStart = config.checkpointHeight
+  while (nextStart <= tipHeight) {
+    const chunkEnd = Math.min(tipHeight, nextStart + maxHeaders)
+    const chunk = await fetchRpcHeaders(config, nextStart, chunkEnd)
+    if (chunk.length === 0) throw new Error('empty chain window')
+    window = window
+      ? assembleIncrementalWindow(config, window.tip, chunk, 'rpc')
+      : assembleWindow(config, chunk, 'rpc')
+    if (!windowIsVerified(window)) return window
+    nextStart = chunkEnd + 1
+  }
+  if (!window) throw new Error('empty chain window')
+  return window
+}
+
+const EXPLORER_HEADER_PAGE_MAX = 128
+
+function verifiedHeaderFromHex(
+  height: number,
+  headerHex: string,
+  claimedHash: string,
+  config: PeerConfig,
+): VerifiedHeader {
+  const normalizedHex = headerHex.toLowerCase()
+  if (!/^[0-9a-f]{160}$/.test(normalizedHex)) throw new Error('invalid headerHex in window')
+  const verification = verifyBlockHeader(normalizedHex, { activationTime: config.activationTime })
+  const computedHash = verification.headerHash.toLowerCase()
+  // Never trust a remote-claimed hash: derive the hash from the 80 header
+  // bytes; checkpoint/parent verification below binds it to the pinned chain.
+  void claimedHash
+  const parsed = parseHeaderHex(normalizedHex)
+  return {
+    height,
+    headerHex: normalizedHex,
+    hash: computedHash,
+    time: parsed.time,
+    bits: parsed.bits,
+    nonce: parsed.nonce,
+    validation: {
+      ok: verification.ok,
+      pokRequired: verification.pokRequired,
+      validationPath: verification.validationPath,
+      karmaHash: verification.karmaHash,
+      effectiveTarget: verification.effectiveTarget,
+      reason: verification.reasons[0],
+    },
+  }
+}
+
+async function fetchExplorerHeaderPage(
+  sourceUrl: string,
+  config: PeerConfig,
+  start: number,
+  count: number,
+): Promise<VerifiedHeader[]> {
+  const base = sourceUrl.replace(/\/+$/, '')
+  const res = await fetch(`${base}/explorer/headers?start=${start}&count=${count}`, { signal: AbortSignal.timeout(30000) })
+  if (!res.ok) throw new Error(`peer explorer headers ${res.status}`)
+  const data = await res.json() as any
+  if (!data || typeof data !== 'object' || data.ok !== true) throw new Error('peer explorer headers: bad response')
+  if (data.checkpoint) {
+    const peerCheckpointHeight = Number(data.checkpoint.height)
+    const peerCheckpointHash = String(data.checkpoint.hash ?? '').toLowerCase()
+    if (peerCheckpointHeight !== config.checkpointHeight || peerCheckpointHash !== config.checkpointHash.toLowerCase()) {
+      throw new Error('peer checkpoint mismatch')
+    }
+  }
+  const rows: any[] = Array.isArray(data.headers) ? data.headers : []
+  if (rows.length === 0) throw new Error('peer explorer headers: empty page')
+  const headers: VerifiedHeader[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const entry = rows[i]
+    const height = Number(entry?.height)
+    if (height !== start + i) throw new Error('peer explorer headers: non-contiguous page')
+    headers.push(verifiedHeaderFromHex(height, String(entry?.headerHex ?? ''), String(entry?.hash ?? ''), config))
+  }
+  return headers
+}
+
+async function fetchExplorerHeaderRange(
+  sourceUrl: string,
+  config: PeerConfig,
+  rangeStart: number,
+  rangeEnd: number,
+): Promise<VerifiedHeader[]> {
+  const maxHeaders = Math.max(1, config.maxHeaders ?? 1024)
+  const pageSize = Math.min(EXPLORER_HEADER_PAGE_MAX, maxHeaders)
+  const headers: VerifiedHeader[] = []
+  for (let next = rangeStart; next <= rangeEnd; next += pageSize) {
+    const want = Math.min(pageSize, rangeEnd - next + 1)
+    const page = await fetchExplorerHeaderPage(sourceUrl, config, next, want)
+    headers.push(...page)
+  }
+  if (headers.length !== rangeEnd - rangeStart + 1) throw new Error('peer explorer headers: short window')
+  return headers
+}
+
+export async function fetchPeerWindow(
+  sourceUrl: string,
+  config: PeerConfig,
+  previousWindow: ChainWindow | null = null,
+): Promise<ChainWindow> {
+  const base = sourceUrl.replace(/\/+$/, '')
+  const res = await fetch(base + '/chain/tip', { signal: AbortSignal.timeout(30000) })
   if (!res.ok) throw new Error(`peer source ${res.status}`)
   const data = await res.json() as any
   if (!data || typeof data !== 'object') throw new Error('peer source returned non-object')
@@ -277,61 +395,48 @@ export async function fetchPeerWindow(sourceUrl: string, config: PeerConfig): Pr
     throw new Error('peer checkpoint mismatch')
   }
   if (tipHeight < config.checkpointHeight) throw new Error('peer tip below checkpoint')
-  const range = Number(tipHeight) - Number(config.checkpointHeight)
-  if (range > config.maxHeaders!) throw new Error(`peer advanced too far (${range})`)
 
-  const headers: VerifiedHeader[] = []
+  const maxHeaders = Math.max(1, config.maxHeaders ?? 1024)
+  const previousTip = previousWindow && windowIsVerified(previousWindow) ? previousWindow.tip : null
+  if (previousTip) {
+    if (tipHeight < previousTip.height) throw new Error(`peer tip regressed (${tipHeight} < ${previousTip.height})`)
+    if (tipHeight === previousTip.height) {
+      let tipHeaderHex = typeof tip?.headerHex === 'string' ? tip.headerHex : ''
+      if (!/^[0-9a-f]{160}$/i.test(tipHeaderHex)) {
+        const page = await fetchExplorerHeaderRange(sourceUrl, config, tipHeight, tipHeight)
+        tipHeaderHex = page[0].headerHex
+      }
+      const verification = verifyBlockHeader(tipHeaderHex, { activationTime: config.activationTime })
+      if (verification.headerHash.toLowerCase() !== String(previousTip.hash).toLowerCase()) {
+        throw new Error('peer tip hash mismatch')
+      }
+      return previousWindow!
+    }
+    const headers = await fetchExplorerHeaderRange(sourceUrl, config, previousTip.height + 1, tipHeight)
+    return assembleIncrementalWindow(config, previousTip, headers, 'peer')
+  }
+
+  const range = Number(tipHeight) - Number(config.checkpointHeight)
   if (!tip || typeof tip.headerHex !== 'string') throw new Error('peer source missing tip')
-  const checkpointRaw = tip.checkpointHeaderHex
   // We trust the peer-reported window as untrusted input; re-verify from the start.
   const windowHeaders: any[] = Array.isArray(data.headers) ? data.headers : []
   if (checkpointHeight === tipHeight) {
-    const verification = verifyBlockHeader(tip.headerHex, { activationTime: config.activationTime })
-    headers.push({
-      height: tipHeight,
-      headerHex: tip.headerHex,
-      hash: tip.hash,
-      time: verification.time ?? parseHeaderHex(tip.headerHex).time,
-      bits: parseHeaderHex(tip.headerHex).bits,
-      nonce: parseHeaderHex(tip.headerHex).nonce,
-      validation: {
-        ok: verification.ok,
-        pokRequired: verification.pokRequired,
-        validationPath: verification.validationPath,
-        karmaHash: verification.karmaHash,
-        effectiveTarget: verification.effectiveTarget,
-        reason: verification.reasons[0],
-      },
-    })
-  } else {
-    if (windowHeaders.length < tipHeight - checkpointHeight + 1) {
-      throw new Error('peer source missing header window')
-    }
-    for (let i = 0; i < windowHeaders.length; i += 1) {
-      const entry = windowHeaders[i]
-      const headerHex = String(entry.headerHex ?? '')
-      const height = Number(entry.height)
-      if (!/^[0-9a-f]{160}$/.test(headerHex)) throw new Error('invalid headerHex in window')
-      if (height !== checkpointHeight + i) throw new Error('header height skipped')
-      const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
-      headers.push({
-        height,
-        headerHex,
-        hash: entry.hash,
-        time: verification.time ?? parseHeaderHex(headerHex).time,
-        bits: parseHeaderHex(headerHex).bits,
-        nonce: parseHeaderHex(headerHex).nonce,
-        validation: {
-          ok: verification.ok,
-          pokRequired: verification.pokRequired,
-          validationPath: verification.validationPath,
-          karmaHash: verification.karmaHash,
-          effectiveTarget: verification.effectiveTarget,
-          reason: verification.reasons[0],
-        },
-      })
-    }
+    const header = verifiedHeaderFromHex(tipHeight, tip.headerHex, tip.hash, config)
+    return assembleWindow(config, [header], 'peer')
   }
+  if (windowHeaders.length >= range + 1 && range <= maxHeaders) {
+    const headers: VerifiedHeader[] = []
+    for (let i = 0; i < range + 1; i += 1) {
+      const entry = windowHeaders[i]
+      const height = Number(entry?.height)
+      if (height !== checkpointHeight + i) throw new Error('header height skipped')
+      headers.push(verifiedHeaderFromHex(height, String(entry?.headerHex ?? ''), String(entry?.hash ?? ''), config))
+    }
+    return assembleWindow(config, headers, 'peer')
+  }
+  // The public peer trims /chain/tip to the latest incremental window; fall
+  // back to paginated PoK-verified headers from /explorer/headers.
+  const headers = await fetchExplorerHeaderRange(sourceUrl, config, checkpointHeight, tipHeight)
   return assembleWindow(config, headers, 'peer')
 }
 
@@ -374,6 +479,55 @@ export function assembleWindow(config: PeerConfig, headers: VerifiedHeader[], so
     tip,
     headers,
     headersSinceCheckpoint: Math.max(0, headers.length - 1),
+    source,
+    errors,
+  }
+}
+
+export function assembleIncrementalWindow(
+  config: PeerConfig,
+  previousTip: ChainTip,
+  headers: VerifiedHeader[],
+  source: 'rpc' | 'peer' | 'gateway',
+): ChainWindow {
+  const errors: string[] = []
+  let parentHeight = Number(previousTip?.height)
+  let parentHash = String(previousTip?.hash ?? '').toLowerCase()
+  if (!Number.isInteger(parentHeight) || !/^[0-9a-f]{64}$/.test(parentHash)) {
+    throw new Error('incremental verification requires a previous verified tip')
+  }
+  if (headers.length === 0) throw new Error('empty incremental header range')
+  for (const child of headers) {
+    if (child.height !== parentHeight + 1) errors.push(`non-contiguous heights at ${child.height}`)
+    const childParsed = parseHeaderHex(child.headerHex)
+    if (childParsed.previousBlockHashDisplay !== parentHash) {
+      errors.push(`header ${child.height} parent hash mismatch`)
+      break
+    }
+    if (!child.validation.ok) errors.push(`header ${child.height} rejected: ${child.validation.reason ?? 'invalid'}`)
+    parentHeight = child.height
+    parentHash = String(child.hash).toLowerCase()
+  }
+  const tipHeader = headers[headers.length - 1]
+  const tipParsed = parseHeaderHex(tipHeader.headerHex)
+  const tip: ChainTip = {
+    height: tipHeader.height,
+    hash: tipHeader.hash,
+    headerHex: tipHeader.headerHex,
+    time: tipHeader.time,
+    bits: tipHeader.bits,
+    nonce: tipHeader.nonce,
+    prevHashDisplay: tipParsed.previousBlockHashDisplay,
+    path: tipHeader.validation.validationPath,
+    pokRequired: tipHeader.validation.pokRequired,
+    verified: errors.length === 0,
+    reason: errors[0],
+  }
+  return {
+    checkpoint: { height: config.checkpointHeight, hash: config.checkpointHash },
+    tip,
+    headers,
+    headersSinceCheckpoint: Math.max(0, tipHeader.height - config.checkpointHeight),
     source,
     errors,
   }
@@ -427,10 +581,22 @@ class WsRpc {
     return rpc
   }
 
-  call(method: string, params: unknown): Promise<unknown> {
-    if (this.closed) return Promise.reject(new Error('gateway websocket closed'))
+  private nextSlot = 0
+  private static readonly MIN_SEND_INTERVAL_MS = 260 // gateway allows 5 msg/s, burst 10
+
+  async call(method: string, params?: unknown): Promise<unknown> {
+    if (this.closed) throw new Error('gateway websocket closed')
     const id = this.nextId++
-    const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    // The RADH gateway treats an array `params` as invalid and never answers;
+    // omit params entirely for zero-argument methods like `status`.
+    const payload = JSON.stringify(params === undefined
+      ? { jsonrpc: '2.0', id, method }
+      : { jsonrpc: '2.0', id, method, params })
+    const now = Date.now()
+    const slot = Math.max(now, this.nextSlot)
+    this.nextSlot = slot + WsRpc.MIN_SEND_INTERVAL_MS
+    if (slot > now) await new Promise((resolve) => setTimeout(resolve, slot - now))
+    if (this.closed) throw new Error('gateway websocket closed')
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`gateway timeout: ${method}`))
@@ -470,58 +636,109 @@ export function serializeGatewayHeader(header: Record<string, unknown>): string 
   return raw.toString('hex')
 }
 
-async function fetchGatewayWindow(config: PeerConfig): Promise<ChainWindow> {
+const GATEWAY_HEADER_CONCURRENCY = 8
+
+async function fetchGatewayHeader(
+  ws: WsRpc,
+  config: PeerConfig,
+  height: number,
+): Promise<VerifiedHeader> {
+  const fields = (await ws.call('header', { height })) as any
+  if (!fields || typeof fields !== 'object') throw new Error(`gateway header(${height}): bad result`)
+  const headerHex = serializeGatewayHeader(fields)
+  const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
+  const claimedHash = String(fields.hash ?? '').toLowerCase()
+  // The gateway's parsed header is untrusted input: its claimed hash must
+  // match the hash computed over the reconstructed 80-byte header.
+  if (claimedHash && claimedHash !== verification.headerHash.toLowerCase()) {
+    throw new Error(`gateway header(${height}): claimed hash does not match header bytes`)
+  }
+  const parsed = parseHeaderHex(headerHex)
+  return {
+    height,
+    headerHex,
+    hash: verification.headerHash.toLowerCase(),
+    time: parsed.time,
+    bits: parsed.bits,
+    nonce: parsed.nonce,
+    validation: {
+      ok: verification.ok,
+      pokRequired: verification.pokRequired,
+      validationPath: verification.validationPath,
+      karmaHash: verification.karmaHash,
+      effectiveTarget: verification.effectiveTarget,
+      reason: verification.reasons[0],
+    },
+  }
+}
+
+async function fetchGatewayHeaders(
+  ws: WsRpc,
+  config: PeerConfig,
+  rangeStart: number,
+  rangeEnd: number,
+): Promise<VerifiedHeader[]> {
+  const heights: number[] = []
+  for (let height = rangeStart; height <= rangeEnd; height += 1) heights.push(height)
+  const headers: VerifiedHeader[] = new Array(heights.length)
+  let next = 0
+  const worker = async () => {
+    while (next < heights.length) {
+      const index = next++
+      headers[index] = await fetchGatewayHeader(ws, config, heights[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(GATEWAY_HEADER_CONCURRENCY, heights.length) }, worker))
+  return headers
+}
+
+async function fetchGatewayWindow(config: PeerConfig, previousWindow: ChainWindow | null = null): Promise<ChainWindow> {
   if (!config.sourceUrl) throw new Error('DS_SOURCE_URL required for gateway source')
   const ws = await WsRpc.connect(config.sourceUrl)
   try {
-    const status = (await ws.call('status', [])) as any
+    const status = (await ws.call('status')) as any
     const tipHeight = Number(status?.blocks)
     if (!Number.isFinite(tipHeight)) throw new Error('gateway status: missing blocks')
     if (tipHeight < config.checkpointHeight) {
       throw new Error(`gateway tip height ${tipHeight} is below checkpoint ${config.checkpointHeight}`)
     }
-    if (tipHeight - config.checkpointHeight > config.maxHeaders!) {
-      throw new Error(`gateway tip advanced by too many blocks (${tipHeight - config.checkpointHeight})`)
+    const maxHeaders = Math.max(1, config.maxHeaders ?? 1024)
+    const previousTip = previousWindow && windowIsVerified(previousWindow) ? previousWindow.tip : null
+    if (previousTip && previousTip.height === tipHeight) {
+      const tipBlock = (await ws.call('blockhash', { height: tipHeight })) as any
+      const tipHash = String(tipBlock?.hash ?? '').toLowerCase()
+      if (tipHash && tipHash === String(previousTip.hash).toLowerCase()) return previousWindow!
     }
-    const headers: VerifiedHeader[] = []
-    for (let height = config.checkpointHeight; height <= tipHeight; height += 1) {
-      const blockhash = (await ws.call('blockhash', { height })) as any
-      const fields = (await ws.call('header', { height })) as any
-      if (!fields || typeof fields !== 'object') throw new Error(`gateway header(${height}): bad result`)
-      const headerHex = serializeGatewayHeader(fields)
-      const verification = verifyBlockHeader(headerHex, { activationTime: config.activationTime })
-      const claimedHash = String(blockhash?.hash ?? fields.hash ?? '').toLowerCase()
-      const parsed = parseHeaderHex(headerHex)
-      headers.push({
-        height,
-        headerHex,
-        hash: claimedHash || verification.headerHash.toLowerCase(),
-        time: parsed.time,
-        bits: parsed.bits,
-        nonce: parsed.nonce,
-        validation: {
-          ok: verification.ok,
-          pokRequired: verification.pokRequired,
-          validationPath: verification.validationPath,
-          karmaHash: verification.karmaHash,
-          effectiveTarget: verification.effectiveTarget,
-          reason: verification.reasons[0],
-        },
-      })
+    if (previousTip && tipHeight > previousTip.height && tipHeight - previousTip.height <= maxHeaders) {
+      const headers = await fetchGatewayHeaders(ws, config, previousTip.height + 1, tipHeight)
+      return assembleIncrementalWindow(config, previousTip, headers, 'gateway')
     }
-    return assembleWindow(config, headers, 'gateway')
+    let window: ChainWindow | null = null
+    let nextStart = config.checkpointHeight
+    while (nextStart <= tipHeight) {
+      const chunkEnd = Math.min(tipHeight, nextStart + maxHeaders)
+      const chunk = await fetchGatewayHeaders(ws, config, nextStart, chunkEnd)
+      if (chunk.length === 0) throw new Error('empty chain window')
+      window = window
+        ? assembleIncrementalWindow(config, window.tip, chunk, 'gateway')
+        : assembleWindow(config, chunk, 'gateway')
+      if (!windowIsVerified(window)) return window
+      nextStart = chunkEnd + 1
+    }
+    if (!window) throw new Error('empty chain window')
+    return window
   } finally {
     ws.close()
   }
 }
 
-export async function fetchChainWindow(config: PeerConfig): Promise<ChainWindow> {
-  if (config.source === 'gateway') return fetchGatewayWindow(config)
+export async function fetchChainWindow(config: PeerConfig, previousWindow: ChainWindow | null = null): Promise<ChainWindow> {
+  if (config.source === 'gateway') return fetchGatewayWindow(config, previousWindow)
   if (config.source === 'peer') {
     if (!config.sourceUrl) throw new Error('DS_SOURCE_URL required for peer source')
-    return fetchPeerWindow(config.sourceUrl, config)
+    return fetchPeerWindow(config.sourceUrl, config, previousWindow)
   }
-  return fetchRpcWindow(config)
+  return fetchRpcWindow(config, previousWindow)
 }
 
 export function heartbeatEndpoint(hubUrl: string, hubApiPath = '/api/dharma-shield/karma'): string {
@@ -622,7 +839,8 @@ export function serializeChainWindowForApi(window: ChainWindow): any {
 export async function syncOnce(config: PeerConfig, state: PeerState): Promise<ChainWindow> {
   state.status = 'syncing'
   try {
-    const window = await fetchChainWindow(config)
+    const previousWindow = state.window && windowIsVerified(state.window) ? state.window : null
+    const window = await fetchChainWindow(config, previousWindow)
     state.status = windowIsVerified(window) ? 'synced' : 'degraded'
     state.lastSyncAt = new Date().toISOString()
     state.lastError = window.errors[0]
@@ -741,4 +959,4 @@ export async function runPeer(
   return stop
 }
 
-export const __peerInternals = { rpcCall, fetchRpcWindow, fetchPeerWindow, assembleWindow, windowIsVerified, publishHeartbeat, serializeChainWindowForApi }
+export const __peerInternals = { rpcCall, fetchRpcWindow, fetchPeerWindow, fetchGatewayWindow, assembleWindow, assembleIncrementalWindow, windowIsVerified, publishHeartbeat, serializeChainWindowForApi }

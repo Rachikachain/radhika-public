@@ -2,14 +2,15 @@
 
 Public DharmaShield client for RADH mainnet. It is the only validation surface for RADH per the Dharma consensus model: Proof of Karma (PoK) is the consensus rule set, and there is no alternate hash-power validation path. External contributors may verify headers and obtain karma receipts with this package; the authorized validator peer network (host + 5 k3s nodes) is the only one that posts signed attestations to the public quorum hub.
 
-- **Published:** `0.1.1` on npm (verified 2026-12-26). The `0.1.1` tarball's `dharmashield version` banner still prints `0.1.0`; the source constant is corrected in this repository for the next release.
+- **Version (source):** `0.2.0` (adds explorer CLI, gateway/peer incremental sync, `/explorer/headers` pagination, corrected RADH v4.5+ P2P wire magic `52414448`). npm publish pending.
 
 ## What it does
 
 - **Deterministic PoK verification** of RADH headers (`src/pok.ts`) with the exact v4.5.1 semantics: `SHA3-256(SHA3-256(header) || commitment16)`, `nonce % 108 == 0` (genesis `1996090516` excepted), `nTime < 1790812800` → legacy path, otherwise `CheckProofOfKarma` via base target, karma multiplier (`10000 + min(max(0,score),10000)/2`, capped at `15000`, halved if score < 0), and comparison `uint256(karmaHash) <= effectiveTarget`.
 - **Public karma/quorum status** — `curl https://radhikachain.xyz/api/dharma-shield/karma` and the CLI equivalent. Reports the modal tip and each authorized peer (`reachable`, `status`, `height`, `hash`), and the `operational` verdict when `reachable >= threshold` (threshold is 5 of 6 authorized peers).
 - **Hashless karma receipt** — `dharmashield verify --header <hex>` returns `{ verification, receipt }`. The receipt is deterministic SHA-256 over the verdict body (`receiptHash`).
-- **Validator peer** — `dharmashield peer` runs a deterministic verifier that fetches the chain from a RADH RPC, another peer, or the public gateway WSS (`wss://btc.radhikachain.xyz/radh/ws`), re-verifies the checkpoint/window, and posts a signed `dharmashield-peer/1` heartbeat to the public hub. Failures publish `status: degraded` and are excluded from quorum.
+- **Validator peer** — `dharmashield peer` runs a deterministic verifier that fetches the chain from a RADH RPC, another peer (`/chain/tip` + paginated `/explorer/headers`), or the public gateway WSS (`wss://btc.radhikachain.xyz/radh/ws`), re-verifies the checkpoint/window, and posts a signed `dharmashield-peer/1` heartbeat to the public hub. Failures publish `status: degraded` and are excluded from quorum.
+- **Public explorer bridge** — the live dharma-peer exposes PoK-verified read endpoints (`/explorer/tip|blocks|block/:id|tx/:txid|headers`) and a WebSocket P2P bridge (`/p2p`) to the RADH node. Default public endpoint: `http://139.144.213.131:30787`.
 - **Agent skill** — `dharmashield skill` prints the hosted skill file for agent client installation.
 
 ## Quick start
@@ -29,6 +30,14 @@ npx -y @radhikachain/dharmashield verify --header <160-hex-chars>
 
 # verify via public API
 npx -y @radhikachain/dharmashield submit --header <160-hex-chars>
+
+# read the public PoK explorer (no RPC needed)
+npx -y @radhikachain/dharmashield explorer tip
+npx -y @radhikachain/dharmashield explorer blocks --limit 5
+npx -y @radhikachain/dharmashield explorer block 219373
+
+# run a read-only peer against the public explorer (no local node, no hub)
+npx -y @radhikachain/dharmashield peer --peer-id my-peer --source peer --source-url http://139.144.213.131:30787 --no-hub --listen 127.0.0.1:18787
 ```
 
 ## API surface
