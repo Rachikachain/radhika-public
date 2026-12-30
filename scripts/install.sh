@@ -20,6 +20,7 @@ EXPLORER_URL="${EXPLORER_URL:-http://139.144.213.131:30787}"
 HUB_URL="${HUB_URL:-}"  # empty = no heartbeat posting
 PEER_ID="${PEER_ID:-$(hostname -s 2>/dev/null || echo radhika-peer)}"
 LISTEN="${LISTEN:-127.0.0.1:18787}"
+DHARMASHIELD_VERSION="${DHARMASHIELD_VERSION:-0.2.0}"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 1; }; }
 
@@ -30,6 +31,10 @@ cmd_status() {
   echo
   echo "== DharmaShield quorum (karma hub) =="
   curl -fsS --max-time 15 "https://radhikachain.xyz/api/dharma-shield/karma" | python3 -m json.tool | sed -n '1,80p'
+  echo
+  echo "== Public P2P WS bridge (RADH v4.5+ wire magic 52414448) =="
+  echo "   ws://139.144.213.131:30787/p2p  (WebSocket <-> RADH P2P TCP)"
+  echo "   Tip HTTP: $EXPLORER_URL/chain/tip"
 }
 
 cmd_peer() {
@@ -38,7 +43,7 @@ cmd_peer() {
   KEYS="$RADH_DATA_DIR/dharmashield/keys.json"
   if [ ! -f "$KEYS" ]; then
     echo "== generating local DharmaShield key (local-only, never posted without hub) =="
-    npx -y @radhikachain/dharmashield@0.2.0 keygen --peer-id "$PEER_ID" --key-file "$KEYS"
+    npx -y "@radhikachain/dharmashield@${DHARMASHIELD_VERSION}" keygen --peer-id "$PEER_ID" --key-file "$KEYS"
   fi
   echo "== starting read-only DharmaShield peer =="
   echo "   source: $EXPLORER_URL (PoK-verified explorer headers)"
@@ -50,7 +55,7 @@ cmd_peer() {
   else
     HUB_ARGS+=(--hub-url "$HUB_URL")
   fi
-  exec npx -y @radhikachain/dharmashield@0.2.0 peer \
+  exec npx -y "@radhikachain/dharmashield@${DHARMASHIELD_VERSION}" peer \
     --peer-id "$PEER_ID" \
     --keys-file "$KEYS" \
     --source peer \
@@ -100,7 +105,7 @@ Examples:
   curl -fsSL https://raw.githubusercontent.com/Rachikachain/radhika-public/main/scripts/install.sh | bash -s -- node
 
 Env:
-  RADH_IMAGE, RADH_DATA_DIR, RADH_P2P_PORT, RADH_RPC_PORT, EXPLORER_URL, HUB_URL, PEER_ID, LISTEN
+  RADH_IMAGE, RADH_DATA_DIR, RADH_P2P_PORT, RADH_RPC_PORT, EXPLORER_URL, HUB_URL, PEER_ID, LISTEN, DHARMASHIELD_VERSION
 USAGE
 }
 
